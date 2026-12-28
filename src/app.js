@@ -150,14 +150,15 @@ function paint() {
   for (const v of views) if (v.w && $("picker").contains(v.el)) v.draw();
 }
 
-await Promise.all(["400", "600", "700"].map(n => document.fonts.load(n + " 20px Nunito"))).catch(() => {});
-forgetFonts();
-await Promise.all(LIST.map(async w => {
+// The font may take its time: draw without it after a moment, and measure the words again when it is there.
+const font = Promise.all(["400", "600", "700"].map(n => document.fonts.load(n + " 20px Nunito"))).then(() => { forgetFonts(); redraw(); }, () => {});
+const needed = embed && ui.view === "one" ? [current()] : LIST;
+await Promise.all([Promise.race([font, new Promise(r => setTimeout(r, 400))]), ...needed.map(async w => {
   w.code = (await import(`./widgets/${w.id}.js`)).default(nodes);
   const old = embed ? undefined : saved[w.id];
   w.settings = { ...defaults(w), ...old?.settings };
   w.state = old?.state ?? SAMPLES[w.id](w);
-}));
+})]);
 if (!embed) picker();
 paint();
 let wide = innerWidth;
