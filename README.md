@@ -1,6 +1,6 @@
 # Daily Monster
 
-Eight iPhone widgets that share one monster, and a browser playground to try them in.
+Eight iPhone widgets that share one monster, and a browser playground to try them in: https://daily-monster.vercel.app
 
 | Widget | What it does |
 | --- | --- |
@@ -30,7 +30,7 @@ Then open http://localhost:4173.
 `/?widget=water&size=large&mode=dark` opens one widget. Add `&embed` for the widget alone on a transparent page:
 
 ```html
-<iframe src="https://YOUR-SITE/?widget=water&size=medium&mode=light&embed" width="342" height="162" style="border:0" title="Wave Water widget"></iframe>
+<iframe src="https://daily-monster.vercel.app/?widget=water&size=medium&mode=light&embed" width="342" height="162" style="border:0" title="Wave Water widget"></iframe>
 ```
 
 - `widget`: steps, water, sleep, mood, calories, focus, habits, todo
