@@ -40,34 +40,59 @@ const tube = (...colors) => ({ linear: colors, from: "leading", to: "trailing" }
 const key = (h, w, main, label) => ZStack({ align: "top", height: h, ...(w ? { width: w } : { maxWidth: "infinity" }) },
   Capsule({ fill: main ? MAIN_LIP : PLATE_LIP, height: h - 3, maxWidth: "infinity", offset: { x: 0, y: 3 } }),
   ZStack({ height: h - 3, maxWidth: "infinity", background: main ? MAIN : PLATE, clip: "capsule" }, label));
-const iconKey = (action, args, icon, label, d, main, hidden) => Button({ action, args, hidden }, key(d, d, main, Icon(icon, { label, font: 17, weight: "bold", color: main ? MAIN_INK : INK })));
+const iconKey = (action, args, icon, label, d, main, hidden) => Button({ action, args, hidden }, key(d, d, main, Icon(icon, { ...bounce(action, args), label, font: 17, weight: "bold", color: main ? MAIN_INK : INK })));
 const wordKey = (action, args, word, label, h, w, main, hidden) => Button({ action, args, hidden }, key(h, w, main, t(word, 15, "bold", { label, color: main ? MAIN_INK : INK, minScale: 0.7, padding: { horizontal: 8 } })));
 
 // The monster: horns, odd eyes, one tooth, always a smile. All in a box of s x s, feet at the bottom. o: arms, back and gear of this widget.
-const FUR = "#7350FA", FUR_HIGH = "#B7A5FF", FUR_LOW = "#4320C4", HORN = "#FFE7BF", SUN = "#FFC62E", SUN_LOW = "#E08A00", MOUTH = "#2A0F5C", ROSE = "#FF7F9E";
-const ARMS = { rest: [0.1, 0.74, 0.9, 0.74], up: [0.07, 0.26, 0.93, 0.26], wave: [0.07, 0.72, 0.94, 0.4] };
-function monster(s, mood, o = {}) {
+const HORN = "#FFE7BF", SUN = "#FFC62E", SUN_LOW = "#E08A00", MOUTH = "#2A0F5C", ROSE = "#FF7F9E";
+const ARMS = { rest: [0.1, 0.74, 0.9, 0.74], up: [0.07, 0.26, 0.93, 0.26], other: [0.06, 0.4, 0.93, 0.72], wave: [0.07, 0.72, 0.94, 0.4] };
+// MOTION. iOS moves a widget only at a tap. Each tap adds a beat: the monster tips over to its other side, and the icon that was tapped bounces.
+let BEAT = 0, TAPS = {};
+const tapOf = (action, a) => action + (a?.part ?? a?.by ?? ""), spring = () => ({ curve: "bouncy", duration: 0.6, value: BEAT }), bounce = (action, a) => ({ effect: { value: TAPS[tapOf(action, a)] ?? 0 } });
+const lively = widget => {
+  const { render, actions } = widget;
+  for (const [name, run] of Object.entries(actions)) actions[name] = (ctx, a) => { const taps = ctx.state.taps ?? {}, id = tapOf(name, a); ctx.state.beat = ((ctx.state.beat ?? 0) + 1) % 1000; ctx.state.taps = { ...taps, [id]: ((taps[id] ?? 0) + 1) % 1000 }; return run(ctx, a); };
+  widget.render = ctx => { BEAT = ctx.state.beat ?? 0; TAPS = ctx.state.taps ?? {}; return render(ctx); };
+  return widget;
+};
+
+// THE MONSTER'S LOOK: [fur, head, eyes, marks]. A tap on it brings the next friend. MINE, if set, is the person's own and comes first.
+const FURS = { violet: ["#B7A5FF", "#7350FA", "#4320C4"], coral: ["#FFB7A6", "#F4604C", "#B02A1C"], sky: ["#A9E0FF", "#2E9BEA", "#0F5CA8"], mint: ["#A8F0CC", "#22B07D", "#0B6E4C"], honey: ["#FFE59A", "#F2A91E", "#B36A00"], pink: ["#FFC1E0", "#EE5CA5", "#A8246B"], teal: ["#9DEBEA", "#1AA3A8", "#08626B"], plum: ["#E3A6F5", "#A33FC4", "#641A80"] };
+const MINE = null, FRIENDS = [["violet", "horns", "odd", "plain"], ["mint", "antennae", "one", "spots"], ["coral", "ears", "even", "stripes"], ["sky", "horns", "three", "spots"], ["honey", "ears", "odd", "spots"], ["pink", "antennae", "even", "plain"], ["teal", "ears", "one", "stripes"], ["plum", "horns", "even", "spots"]];
+const ALL = MINE ? [MINE, ...FRIENDS] : FRIENDS, lookOf = ctx => { const l = ctx.state.look; return Array.isArray(l) ? l : ALL[(l ?? 0) % ALL.length]; };
+const dress = ctx => { const l = ctx.state.look; ctx.state.look = Array.isArray(l) ? 0 : ((l ?? 0) + 1) % ALL.length; };
+const EYES = { odd: [[0.39, 0.42, 0.28], [0.65, 0.4, 0.22]], even: [[0.38, 0.41, 0.25], [0.64, 0.41, 0.25]], one: [[0.51, 0.42, 0.32]], three: [[0.31, 0.43, 0.18], [0.51, 0.4, 0.22], [0.72, 0.43, 0.18]] };
+const headOf = (head, high, low, { at, pen, oval }) => head === "ears" ? [oval(0.23, 0.2, 0.26, 0.26, low), oval(0.77, 0.2, 0.26, 0.26, low), oval(0.23, 0.2, 0.14, 0.14, ROSE), oval(0.77, 0.2, 0.14, 0.14, ROSE)]
+  : head === "antennae" ? [at([["M", 0.33, 0.28], ["Q", 0.26, 0.14, 0.15, 0.1], ["M", 0.67, 0.28], ["Q", 0.74, 0.14, 0.85, 0.1]], pen(low, 0.055)), oval(0.14, 0.09, 0.14, 0.14, SUN), oval(0.86, 0.09, 0.14, 0.14, SUN)]
+  : at([["M", 0.25, 0.34], ["Q", 0.13, 0.16, 0.17, 0.02], ["Q", 0.35, 0.06, 0.45, 0.2], ["Z"], ["M", 0.75, 0.34], ["Q", 0.87, 0.16, 0.83, 0.02], ["Q", 0.65, 0.06, 0.55, 0.2], ["Z"]], { fill: down(HORN, "#E9A94F") });
+const marksOf = (marks, low, { at, pen, oval }) => marks === "spots" ? [[0.25, 0.72, 0.1], [0.36, 0.83, 0.07], [0.79, 0.71, 0.08], [0.69, 0.82, 0.1]].map(([x, y, d]) => oval(x, y, d, d, low, { opacity: 0.45 }))
+  : marks === "stripes" ? at([["M", 0.17, 0.68], ["Q", 0.24, 0.71, 0.3, 0.68], ["M", 0.2, 0.77], ["Q", 0.27, 0.8, 0.33, 0.77], ["M", 0.83, 0.68], ["Q", 0.76, 0.71, 0.7, 0.68], ["M", 0.8, 0.77], ["Q", 0.73, 0.8, 0.67, 0.77]], { ...pen(low, 0.04), opacity: 0.6 }) : null;
+// All of the monster is a button, 36 or more a side.
+const touch = (s, art) => { const d = Math.max(36, s); return Button({ action: "dress", label: "Change the monster", width: d, height: d, offset: { x: (s - d) / 2, y: (s - d) / 2 } }, ZStack({ width: d, height: d, rotation: BEAT ? (BEAT % 2 ? 5 : -5) : 0, animation: spring() }, art)); };
+function monster(ctx, s, mood, o = {}) {
+  const [fur, head, eyes, marks] = lookOf(ctx), [FUR_HIGH, FUR, FUR_LOW] = FURS[fur] ?? FURS.violet;
   const at = (d, paint) => Path({ d, width: s, height: s, ...paint }), pen = (color, w) => ({ stroke: color, lineWidth: Math.max(1, s * w), lineCap: "round" });
   const oval = (x, y, w, h, fill, more) => Ellipse({ fill, width: s * w, height: s * h, offset: { x: s * (x - w / 2), y: s * (y - h / 2) }, ...more });
-  const shut = mood === "asleep", party = mood === "party", open = party || mood === "cheerful", fine = s >= 30, [ax, ay, bx, by] = ARMS[o.arms ?? "rest"];
+  const shut = mood === "asleep", party = mood === "party", open = party || mood === "cheerful", fine = s >= 30, [ax, ay, bx, by] = ARMS[o.arms === "wave" && BEAT % 2 ? "other" : o.arms ?? "rest"];
   const look = mood === "curious" ? 0.16 : mood === "brave" ? -0.1 : 0.02, kit = { at, pen, oval, s };
   const eye = (x, y, d) => shut ? at([["M", x - d * 0.4, y], ["Q", x, y + d * 0.45, x + d * 0.4, y]], pen("#FFFFFF", 0.05))
     : party ? at([["M", x - d * 0.4, y + d * 0.2], ["Q", x, y - d * 0.6, x + d * 0.4, y + d * 0.2]], pen("#FFFFFF", 0.06))
     : [oval(x, y, d, d, "#FFFFFF"), oval(x + d * 0.14, y - d * look, d * 0.56, d * 0.56, "#1B1050"), oval(x + d * 0.24, y - d * (look + 0.12), d * 0.2, d * 0.2, "#FFFFFF"),
-      mood === "drowsy" || mood === "brave" ? at([["A", x, y, d * 0.53, 180, 360], ["Z"]], { fill: "#5A35E0" }) : null];
-  return ZStack({ align: "topLeading", width: s, height: s, label: o.label ?? "Monster", accentable: true },
+      mood === "drowsy" || mood === "brave" ? at([["A", x, y, d * 0.53, 180, 360], ["Z"]], { fill: FUR }) : null];
+  return touch(s, ZStack({ id: [fur, head, eyes, marks].join("-"), transition: "scale", align: "topLeading", width: s, height: s, label: o.label ?? "Monster", accentable: true },
     o.back?.(kit), at([["M", 0.2, 0.57], ["L", ax, ay], ["M", 0.8, 0.57], ["L", bx, by]], pen(FUR_LOW, 0.1)),
     at([["M", 0.38, 0.78], ["L", 0.35, 0.94], ["M", 0.62, 0.78], ["L", 0.65, 0.94]], pen(FUR_LOW, 0.11)),
     [0.35, 0.65].map(x => Capsule({ fill: down(SUN, SUN_LOW), width: s * 0.23, height: s * 0.12, offset: { x: s * (x - 0.09), y: s * 0.88 } })),
-    at([["M", 0.25, 0.34], ["Q", 0.13, 0.16, 0.17, 0.02], ["Q", 0.35, 0.06, 0.45, 0.2], ["Z"], ["M", 0.75, 0.34], ["Q", 0.87, 0.16, 0.83, 0.02], ["Q", 0.65, 0.06, 0.55, 0.2], ["Z"]], { fill: down(HORN, "#E9A94F") }),
+    headOf(head, FUR_HIGH, FUR_LOW, { at, pen, oval }),
     at([["M", 0.5, 0.13], ["C", 0.74, 0.13, 0.82, 0.32, 0.85, 0.56], ["C", 0.88, 0.8, 0.7, 0.88, 0.5, 0.88], ["C", 0.3, 0.88, 0.12, 0.8, 0.15, 0.56], ["C", 0.18, 0.32, 0.26, 0.13, 0.5, 0.13], ["Z"]], { fill: lit(FUR_HIGH, FUR, FUR_LOW) }),
+    fine ? marksOf(marks, FUR_LOW, { at, pen, oval }) : null,
     fine ? [oval(0.5, 0.79, 0.4, 0.15, "#FFFFFF", { opacity: 0.2 }), oval(0.23, 0.6, 0.11, 0.07, ROSE, { opacity: 0.85 }), oval(0.79, 0.58, 0.1, 0.07, ROSE, { opacity: 0.85 })] : null,
-    eye(0.39, 0.42, 0.28), eye(0.65, 0.4, 0.22), mood === "brave" ? oval(0.27, 0.56, 0.06, 0.1, "#9FE0FF") : null,
+    (EYES[eyes] ?? EYES.odd).map(e => eye(...e)), mood === "brave" ? oval(0.27, 0.56, 0.06, 0.1, "#9FE0FF") : null,
     open ? [at([["M", 0.35, 0.6], ["Q", 0.52, 0.65, 0.69, 0.58], ["Q", 0.67, 0.81, 0.52, 0.81], ["Q", 0.38, 0.81, 0.35, 0.6], ["Z"]], { fill: MOUTH }), oval(0.53, 0.755, 0.18, 0.08, ROSE)]
       : at([["M", 0.36, 0.6], ["Q", 0.53, 0.8, 0.7, 0.58]], pen(MOUTH, 0.055)),
-    at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" }), o.gear?.(kit));
+    at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" }), o.gear?.(kit)));
 }
-const put = (x, y, node) => Group({ offset: { x, y } }, node);
+const put = (x, y, node) => Group({ offset: { x, y }, animation: spring() }, node);
 const shade = (x, y, w) => Ellipse({ fill: "#1A0E2E", opacity: 0.26, width: w, height: w * 0.2, offset: { x, y } });
 
 // The last 7 days: a bar grows out of its dot. of(day): { part: 0...1, fill, say }.
@@ -118,23 +143,23 @@ const pearl = (d, on) => Circle({ fill: on ? lit("#FFFFFF", "#F3E3F5", "#B79CCB"
 // The sea: a surface, a rope with a mark at each quarter, the sand. The diver hangs at the share of the time that is gone.
 function scene(ctx, w, h, f) {
   const [floor, size, mid] = { small: [102, 38, 128], medium: [102, 46, 270], large: [178, 62, 262], extraLarge: [242, 82, 250], extraWide: [290, 88, 280] }[f], cx = mid * w / (f === "small" ? 162 : f === "extraWide" ? 371 : 342), r = ctx.state.run;
-  const gone = r ? Math.min(1, Math.max(0, (ctx.now - r.start) / (r.end - r.start))) : 0, top = 14, y = top + gone * (floor - size - top + 2), n = 6;
+  const gone = r ? Math.min(1, Math.max(0, (ctx.now - r.start) / (r.end - r.start))) : 0, top = 16, y = top + gone * (floor - size - top + 2), n = 6;
   const wave = (base, fill) => Path({ d: [["M", 0, 0], ["L", 0, base / h], ...Array.from({ length: n }, (_, i) => ["Q", (i + 0.5) / n, (base + 7) / h, (i + 1) / n, base / h]), ["L", 1, 0], ["Z"]], width: w, height: h, fill });
   const sand = (a, b, c, fill) => Path({ d: [["M", 0, a / h], ["Q", 0.6, b / h, 1, c / h], ["L", 1, 1], ["L", 0, 1], ["Z"]], width: w, height: h, fill });
   return ZStack({ align: "topLeading", width: w, height: h, frameAlign: "topLeading" }, wave(8, "#4FB9BF"), wave(4, "#A9ECEA"),
     Path({ d: [["M", cx / w, 12 / h], ["L", cx / w, floor / h]], stroke: "#FFFFFF", opacity: 0.45, lineWidth: 2, dash: [4, 4], width: w, height: h }),
     sand(floor + 6, floor - 14, floor - 6, down("#D9A95C", "#8A6330")), sand(floor + 8, floor - 2, floor + 4, down("#FFDFA0", "#C08B45")), gone === 1 ? shade(cx - size * 0.35, floor - size * 0.06, size * 0.7) : null,
     live(ctx) ? [[0.62, 0.1, 0.13], [0.74, -0.06, 0.09]].map(([x, v, d]) => Circle({ fill: "#FFFFFF", opacity: 0.45, width: size * d, height: size * d, offset: { x: cx - size / 2 - size * (x - 0.5), y: y + size * v + 4 } })) : null,
-    put(cx - size / 2, y, monster(size, gone === 1 ? "party" : r ? "cheerful" : "curious", { arms: gone === 1 ? "up" : "wave", label: gone === 1 ? "Diver on the sea floor" : r ? "Diver on the way down" : "Diver at the surface", gear: helmet })));
+    put(cx - size / 2, y, monster(ctx, size, gone === 1 ? "party" : r ? "cheerful" : "curious", { arms: gone === 1 ? "up" : "wave", label: gone === 1 ? "Diver on the sea floor" : r ? "Diver on the way down" : "Diver at the surface", gear: helmet })));
 }
 
-widget = {
+widget = lively({
   layout: 2,
   settings: {
     focusLength: { title: "Focus (minutes)", type: "number", min: 5, max: 60, step: 5, default: 25 },
     dailyGoal: { title: "Daily goal", type: "number", min: 1, max: 8, step: 1, default: 4 },
   },
-  initialState: { log: {}, run: null },
+  initialState: { look: 0, log: {}, run: null },
   refreshMinutes: 720,
   relevantNow(ctx) { return live(ctx); },
   timeline(ctx) {
@@ -142,6 +167,7 @@ widget = {
     return [...steps.filter(at => at > ctx.now).map(at => ({ at, state: {} })), ...midnights(ctx.now)].sort((a, b) => a.at - b.at);
   },
   actions: {
+    dress,
     toggle(ctx) {
       const day = dayNow(ctx), running = live(ctx);
       if (ended(ctx)) { const d = dayOf(ctx.state.run.end, ctx.timeZone); ctx.state.log[d] = (ctx.state.log[d] ?? 0) + 1; }
@@ -171,4 +197,4 @@ widget = {
   },
   control: ctx => ({ title: "Start or stop", value: dives(ctx) + " of " + goalOf(ctx) + " dives", icon: "timer", action: "toggle" }),
   extraWide: ctx => widget.render(ctx),
-};
+});

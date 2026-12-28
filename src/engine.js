@@ -9,7 +9,7 @@ const flat = (list, path, out) => {
   list.forEach((kid, i) => {
     const key = path + i;
     if (Array.isArray(kid)) flat(kid, key + ".", out);
-    else if (isNode(kid)) { kid.key ??= key; out.push(kid); }
+    else if (isNode(kid)) { kid.key ??= kid.props.id ?? key; out.push(kid); }
     else if (typeof kid === "string" || typeof kid === "number") out.push({ $: 1, type: "Text", props: {}, kids: [], text: String(kid), key });
   });
   return out;
@@ -116,12 +116,14 @@ function line(node, w, h, env, main, cross) {
 // Paint: a node at x, y in its parent becomes a plain description of a DOM element.
 const share = (align = "center") => POINT[align] ?? [0.5, 0.5];
 const px = n => Math.round(n * 100) / 100 + "px";
-let marks = 0;
+let marks = 0, drops = 0;
 function paint(node, x, y, w, h, env, key) {
   const p = node.props, m = box(p.margin), s = framed(node, less(w, m.l + m.r), less(h, m.t + m.b), env), pad = box(p.padding);
   const left = x + m.l, top = y + m.t, inherit = p.color || p.design ? { ...env, color: p.color ?? env.color, design: p.design ?? env.design } : env;
   const style = { left: px(left), top: px(top), width: px(s.w), height: px(s.h) }, el = { tag: "div", key, style, attrs: {}, kids: [] };
   if (p.offset || p.rotation) style.transform = `translate(${px(p.offset?.x ?? 0)}, ${px(p.offset?.y ?? 0)}) rotate(${p.rotation ?? 0}deg)`;
+  if (p.transition) el.enter = p.transition;
+  if (p.effect) el.beat = p.effect.value;
   if (p.opacity != null) style.opacity = p.opacity;
   if (p.background) style.background = css(p.background, env);
   if (p.clip) style.borderRadius = "999px";
@@ -136,7 +138,7 @@ function paint(node, x, y, w, h, env, key) {
   switch (node.type) {
     case "Text": {
       const f = fontSize(p), text = textOf(node, env), n = widthOf(text, fontOf(p, inherit, f)), k = n > c.w + 0.6 ? Math.max(p.minScale ?? 1, c.w / n) : 1;
-      el.kids.push({ tag: "span", key: "t", text, attrs: {}, kids: [], style: { left: px(ox), top: px(oy), width: px(c.w + 1), height: px(c.h), lineHeight: px(c.h), font: `${WEIGHT[p.weight ?? "regular"]} ${px(f * k)}/${px(c.h)} ${FAMILY[p.design ?? inherit.design] ?? FAMILY.rounded}`, color: tone(p.color ?? env.color, env), fontVariantNumeric: p.monospacedDigit ? "tabular-nums" : "" } });
+      el.kids.push({ tag: "span", key: "t", text, roll: p.contentTransition === "numericText", attrs: {}, kids: [], style: { left: px(ox), top: px(oy), width: px(c.w + 1), height: px(c.h), lineHeight: px(c.h), font: `${WEIGHT[p.weight ?? "regular"]} ${px(f * k)}/${px(c.h)} ${FAMILY[p.design ?? inherit.design] ?? FAMILY.rounded}`, color: tone(p.color ?? env.color, env), fontVariantNumeric: p.monospacedDigit ? "tabular-nums" : "" } });
       if (n * k > c.w + 1.5) el.kids[0].style.textOverflow = "ellipsis";
       break;
     }
@@ -169,9 +171,9 @@ function paint(node, x, y, w, h, env, key) {
     el.tag = "button";
     const words = [], read = n => { if (n.props.label) words.push(n.props.label); else if (n.type === "Text") words.push(n.text); else n.kids.forEach(read); };
     node.kids.forEach(read);
-    Object.assign(el.attrs, { type: "button", class: "press", "aria-label": p.label ?? words.join(", "), disabled: !!p.hidden });
+    Object.assign(el.attrs, { type: "button", class: "press", "data-act": p.action, "aria-label": p.label ?? words.join(", "), disabled: !!p.hidden });
     if (p.hidden) style.opacity = 0.35;
-    el.on = () => env.act(p.action, p.args);
+    el.on = e => env.act(p.action, p.args, e.currentTarget);
   }
   return el;
 }
@@ -228,6 +230,10 @@ function meter(node, el, c, ox, oy, env) {
   el.kids.push({ tag: "svg", key: "v", attrs: { "aria-hidden": "true" }, style: { left: px(ox), top: px(oy), width: "58px", height: "58px" }, kids: [arc("a", 1, 0.25), ...(k ? [arc("b", k, 1)] : [])] }, word("n", p.valueLabel ?? "", 16, 14, 700), word("l", p.label ?? "", 33, 9, 600));
 }
 
+// iOS plays these at a change: a number rolls, a tapped icon bounces, a new part pops or drops in. No motion for those who asked for less.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+export const move = (el, frames, duration, more) => (still.matches || !el.animate || document.hidden || el.closest?.("[inert]") ? null : el.animate(frames, { duration, easing: "cubic-bezier(0.3, 1.35, 0.5, 1)", ...more }));
+
 // DOM: keep each element that has the same key and tag, so that CSS can move it to its new place.
 const SVG = new Set(["svg", "path", "ellipse", "rect", "circle", "linearGradient", "stop"]);
 function patch(el, spec) {
@@ -236,7 +242,11 @@ function patch(el, spec) {
   for (const [k, v] of Object.entries(spec.style)) if (old.style[k] !== v) el.style[k] = v;
   for (const k of Object.keys(old.attrs)) if (!(k in spec.attrs)) el.removeAttribute(k);
   for (const [k, v] of Object.entries(spec.attrs)) if (old.attrs[k] !== v) v === false ? el.removeAttribute(k) : el.setAttribute(k, v === true ? "" : v);
-  if (spec.text !== undefined && old.text !== spec.text) el.textContent = spec.text;
+  if (spec.text !== undefined && old.text !== spec.text) {
+    el.textContent = spec.text;
+    if (spec.roll && el.$spec) { const n = s => parseFloat(s.replace(/,/g, "")), up = !(n(spec.text) < n(old.text)); move(el, [{ transform: `translateY(${up ? 45 : -45}%)`, opacity: 0, filter: "blur(3px)" }, { transform: "none", opacity: 1, filter: "none" }], 320); }
+  }
+  if (spec.beat !== undefined && el.$spec && old.beat !== spec.beat && spec.beat) move(el, [{ scale: 1 }, { scale: 1.35, rotate: "-8deg", offset: 0.35 }, { scale: 0.92, offset: 0.7 }, { scale: 1 }], 420);
   el.onclick = spec.on ?? null;
   el.$spec = spec;
   if (spec.text === undefined) children(el, spec.kids);
@@ -247,19 +257,23 @@ function children(el, kids) {
   for (const kid of kids) {
     const id = kid.key + kid.tag;
     let c = had.get(id);
+    const fresh = !c;
     if (c) had.delete(id); else c = SVG.has(kid.tag) ? document.createElementNS("http://www.w3.org/2000/svg", kid.tag) : document.createElement(kid.tag);
     patch(c, kid);
     const next = after ? after.nextSibling : el.firstChild;
     if (next !== c) el.insertBefore(c, next);
+    if (kid.enter && fresh && el.$drawn) move(c, kid.enter.startsWith("move") ? [{ translate: "0 -46px", opacity: 0 }, { translate: "0 0", opacity: 1 }] : [{ scale: 0.3, opacity: 0 }, { scale: 1, opacity: 1 }], 460, { delay: 40 * drops++, fill: "backwards" });
     after = c;
   }
   for (const c of had.values()) c.remove();
+  el.$drawn = true;
 }
 
 // Draws a tree into el at w x h. Returns whether it has a clock in it, so that the host knows to draw it again each second.
 export function draw(el, tree, w, h, { mode = "light", now = Date.now(), color = "primary", pages = {}, act = () => {}, turn = () => {} } = {}) {
   const p = tree.props, env = { mode, now, pages, act, turn, color: p.color ?? color, design: p.design ?? "rounded", live: false }, root = paint(tree, 0, 0, w, h, env, "root");
   el.style.background = p.containerBackground ? css(p.containerBackground, env) : "";
+  drops = 0;
   children(el, [root]);
   return env.live;
 }

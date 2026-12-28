@@ -12,13 +12,14 @@
 <script>const q=new URLSearchParams(location.search);document.documentElement.dataset.mode=q.get("mode")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");if(q.has("embed"))document.documentElement.classList.add("embed")</script>
 <link rel="modulepreload" href="app.js">
 <link rel="modulepreload" href="engine.js">
+<link rel="modulepreload" href="life.js">
 <link rel="modulepreload" href="icons.js">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 <header class="top">
   <h1>Daily Monster</h1>
-  <p>Eight iPhone widgets, one monster. Tap the buttons on them, they all work.</p>
+  <p>Eight iPhone widgets, one monster. Tap the buttons, or the monster to change it.</p>
   <div class="seg" id="view" role="group" aria-label="View"></div>
 </header>
 <main>
@@ -30,6 +31,7 @@
         <div class="field"><h2 id="name"></h2><p id="about"></p></div>
         <div class="field"><h3>Size</h3><div class="seg wrap" id="size" role="group" aria-label="Size"></div></div>
         <div class="field"><h3>Appearance</h3><div class="seg" id="mode" role="group" aria-label="Appearance"></div></div>
+        <div class="field"><h3>Your monster</h3><div class="look" id="look"></div><div class="acts" id="lookActs"></div><p class="note" id="lookNote" role="status"></p></div>
         <div class="field" id="settings"></div>
         <div class="field"><h3>Try a moment</h3><div class="acts" id="moments"></div><p class="note" id="clock" aria-live="polite"></p></div>
       </aside>

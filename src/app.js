@@ -1,4 +1,5 @@
 import { draw, forgetFonts, nodes } from "./engine.js";
+import { react } from "./life.js";
 
 const LIST = [
   { id: "steps", name: "Stair Steps", short: "Steps", about: "Climb ten stairs to the day's step goal.", stage: ["#D3EFE1", "#15332C"], home: "small" },
@@ -18,13 +19,20 @@ const query = new URLSearchParams(location.search), embed = query.has("embed"), 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* no storage: start fresh */ }
 const ui = { view: query.get("view") === "all" ? "all" : "one", id: LIST.some(w => w.id === query.get("widget")) ? query.get("widget") : "steps", size: SIZES[query.get("size")] ? query.get("size") : "medium", mode: root.dataset.mode };
+// The monster's look is shared by all widgets: the number of a friend, or the visitor's own [fur, head, eyes, marks]. The names are those in the widgets' code.
+const FRIENDS = [["violet", "horns", "odd", "plain"], ["mint", "antennae", "one", "spots"], ["coral", "ears", "even", "stripes"], ["sky", "horns", "three", "spots"], ["honey", "ears", "odd", "spots"], ["pink", "antennae", "even", "plain"], ["teal", "ears", "one", "stripes"], ["plum", "horns", "even", "spots"]];
+const DYES = { violet: "#7350FA", coral: "#F4604C", sky: "#2E9BEA", mint: "#22B07D", honey: "#F2A91E", pink: "#EE5CA5", teal: "#1AA3A8", plum: "#A33FC4" };
+const PARTS = [["Head", [["horns", "Horns"], ["ears", "Ears"], ["antennae", "Antennae"]]], ["Eyes", [["odd", "Odd"], ["even", "Even"], ["one", "One"], ["three", "Three"]]], ["Marks", [["plain", "None"], ["spots", "Spots"], ["stripes", "Stripes"]]]];
+const fits = l => Array.isArray(l) ? l.length === 4 && l[0] in DYES && PARTS.every(([, list], i) => list.some(([v]) => v === l[i + 1])) : Number.isInteger(l) && l >= 0 && l < FRIENDS.length;
+let look = !embed && fits(saved.look) ? saved.look : 0;
+const parts = () => (Array.isArray(look) ? look : FRIENDS[look]);
 let ahead = 0;   // how far the visitor has moved the clock, in ms
 const now = () => Date.now() + ahead;
-const save = () => { if (embed) return; try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(LIST.map(w => [w.id, { state: w.state, settings: w.settings }])))); } catch { /* full or blocked */ } };
+const save = () => { if (embed) return; try { localStorage.setItem(KEY, JSON.stringify({ look, ...Object.fromEntries(LIST.map(w => [w.id, { state: w.state, settings: w.settings }])) })); } catch { /* full or blocked */ } };
 
 const defaults = w => Object.fromEntries(Object.entries(w.code.settings ?? {}).map(([key, s]) => [key, s.default]));
 const fresh = w => structuredClone(w.code.initialState ?? {});
-const ctxOf = (w, family, width, height) => ({ state: w.state, settings: w.settings, family, width, height, now: now(), locale: "en-US", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, units: { hours: 12, system: "us", temperature: "fahrenheit" }, process: "app", isPreview: false });
+const ctxOf = (w, family, width, height) => ({ state: Object.assign(w.state, { look }), settings: w.settings, family, width, height, now: now(), locale: "en-US", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, units: { hours: 12, system: "us", temperature: "fahrenheit" }, process: "app", isPreview: false });
 
 // A sample week. Today is the first entry of each list, then yesterday, and so on.
 const today = () => { const d = new Date(now()); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
@@ -55,8 +63,16 @@ function view(holder, w, family, { scale = 1, inert = false } = {}) {
 const hooks = (w, family, mode = ui.mode) => ({
   mode, now: now(), pages: Object.fromEntries(Object.entries(pages).filter(([k]) => k.startsWith(w.id + family)).map(([k, v]) => [k.slice((w.id + family + ".").length), v])),
   turn(id, page) { pages[w.id + family + "." + id] = page; redraw(w); },
-  async act(name, args) { const [, width, height] = SIZES[family]; await w.code.actions[name](ctxOf(w, family, width, height), args ?? {}); save(); redraw(w); },
+  async act(name, args, from) { const won = reached(w), was = JSON.stringify(w.state); const [, width, height] = SIZES[family]; await w.code.actions[name](ctxOf(w, family, width, height), args ?? {}); if (name === "dress") { wear(w.state.look); return react(from, "dress", DYES[parts()[0]]); } const changed = JSON.stringify({ ...w.state, beat: 0, taps: 0 }) !== JSON.stringify({ ...JSON.parse(was), beat: 0, taps: 0 }); save(); redraw(w); if (changed) react(from, !won && reached(w) ? "win" : BACK.has(name) || args?.by < 0 ? "back" : "add", DYES[parts()[0]]); },
 });
+// When the monster has something to cheer about, and what counts as a step back.
+const BACK = new Set(["undo", "less", "again"]);
+const reached = w => {
+  const s = w.state, set = w.settings, day = s.log?.[today()];
+  if (w.id === "todo") return s.done.length >= new Set(String(set.text).split(",").map(x => x.trim()).filter(Boolean)).size;
+  if (w.id === "habits") return !!day && day.done.length >= day.of;
+  return w.id === "mood" ? day === 5 : w.id !== "calories" && day >= set.dailyGoal;
+};
 const redraw = w => { for (const v of views) if (!w || v.w === w) v.draw(); };
 const drop = holder => { for (const v of views) if (holder.contains(v.el)) views.delete(v); holder.replaceChildren(); };
 
@@ -112,6 +128,22 @@ function settings() {
     el.append(label);
   }
 }
+function wear(next) { look = next; $("lookNote").textContent = ""; save(); redraw(); maker(); }
+function maker() {
+  const el = $("look"), [fur, ...rest] = parts(), set = (i, v) => { const l = [...parts()]; l[i] = v; wear(l); };
+  if (!el.children.length) {
+    const group = (name, cls) => { const box = document.createElement("div"), h = document.createElement("h4"), g = document.createElement("div"); h.textContent = name; g.className = cls; g.setAttribute("role", "group"); g.setAttribute("aria-label", name); box.append(h, g); el.append(box); return g; };
+    const dyes = group("Color", "dyes");
+    for (const [name, hex] of Object.entries(DYES)) { const b = button("", () => set(0, name), false); b.dataset.v = name; b.setAttribute("aria-label", name); b.title = name; b.style.setProperty("--dye", hex); dyes.append(b); }
+    PARTS.forEach(([name, list], i) => choices(group(name, "seg"), list, "", v => set(i + 1, v)));
+    const any = list => list[Math.floor(Math.random() * list.length)];
+    $("lookActs").append(button("Surprise me", () => { let l; do l = [any(Object.keys(DYES)), ...PARTS.map(([, list]) => any(list)[0])]; while (l.join() === parts().join()); wear(l); }), button("Copy for my iPhone", async () => {
+      const [a, b, c, d] = parts(), text = `Make the monster on all my iPhone widgets: ${a}, ${b}, ${c} ${c === "one" ? "eye" : "eyes"}, ${d === "plain" ? "no marks" : d}.`;
+      try { await navigator.clipboard.writeText(text); $("lookNote").textContent = "Copied. Paste it to Claude to put this monster on your widgets."; } catch { $("lookNote").textContent = "Send this to Claude: " + text; }
+    }));
+  }
+  [fur, ...rest].forEach((v, i) => { for (const b of el.children[i].lastChild.children) b.setAttribute("aria-pressed", b.dataset.v === v); });
+}
 function moments() {
   const w = current(), el = $("moments"), shift = ms => { ahead += ms; redraw(); clock(); };
   el.replaceChildren(button(w.id === "todo" ? "Tick two off" : "Fill a week", () => { w.state = SAMPLES[w.id](w); save(); redraw(w); }), button("Start over", () => { w.state = fresh(w); save(); redraw(w); }));
@@ -146,7 +178,7 @@ function paint() {
   for (const b of $("picker").children) b.setAttribute("aria-current", b.dataset.v === ui.id);
   const on = $("picker").querySelector('[aria-current="true"]');
   if (on) $("picker").scrollTo({ left: on.offsetLeft - $("picker").offsetLeft - 40 });
-  stage(); settings(); moments(); clock();
+  stage(); maker(); settings(); moments(); clock();
   for (const v of views) if (v.w && $("picker").contains(v.el)) v.draw();
 }
 
