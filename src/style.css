@@ -99,8 +99,8 @@ h3 { font-size: 15px; font-weight: 700; }
 .embed body { background: transparent; }
 .embed .top, .embed footer, .embed #picker, .embed #panel { display: none; }
 .embed main { max-width: none; padding: 0; }
-.embed .bench { display: block; border-radius: 0; background: none; }
-.embed #stage { margin: 0; border-radius: 0; min-height: 0; height: 100vh; background: none; }
+.embed #one .bench { display: block; margin: 0; border-radius: 0; background: none; }
+.embed #stage { min-height: 0; height: 100vh; background: none; }
 
 @media (max-width: 960px) {
   .top { grid-template-columns: 1fr; padding: 20px 20px 16px; }
