@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Monster: eight iPhone widgets to play with</title>
+<meta name="description" content="Eight iPhone widgets with one monster. Log steps, water, sleep, mood, calories, focus, habits and to-dos right in the browser.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="nunito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>const q=new URLSearchParams(location.search);document.documentElement.dataset.mode=q.get("mode")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");if(q.has("embed"))document.documentElement.classList.add("embed")</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Daily Monster</h1>
+  <p>Eight iPhone widgets, one monster. Tap the buttons on them, they all work.</p>
+  <div class="seg" id="view" role="group" aria-label="View"></div>
+</header>
+<main>
+  <section id="one">
+    <nav id="picker" aria-label="Widgets"></nav>
+    <div class="bench">
+      <div id="stage"><div id="fit"></div></div>
+      <aside id="panel" aria-label="Options">
+        <div class="field"><h2 id="name"></h2><p id="about"></p></div>
+        <div class="field"><h3>Size</h3><div class="seg wrap" id="size" role="group" aria-label="Size"></div></div>
+        <div class="field"><h3>Appearance</h3><div class="seg" id="mode" role="group" aria-label="Appearance"></div></div>
+        <div class="field" id="settings"></div>
+        <div class="field"><h3>Try a moment</h3><div class="acts" id="moments"></div><p class="note" id="clock" aria-live="polite"></p></div>
+      </aside>
+    </div>
+  </section>
+  <section id="all" hidden><div id="home"></div></section>
+</main>
+<footer><p>These run the same code as the widgets on the phone. The browser version draws them with its own layout engine, so type can differ slightly from iOS. What you log stays in this browser.</p></footer>
+</body>
+</html>

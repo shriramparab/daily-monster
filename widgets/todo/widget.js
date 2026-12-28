@@ -1,0 +1,156 @@
+// To-do Receipt: 1 of a set with the same violet monster.
+const P = (light, dark) => ({ light, dark });
+const SKY = P("#FFF0F6", "#571F3A"), GROUND = P("#FFB6D0", "#1F0A14"), INK = P("#4D1230", "#FFEDF4"), SOFT = P("#4D1230E0", "#FFEDF4C8");
+const PLATE = P("#FFFFFF", "#8A3F62"), PLATE_LIP = P("#D98AAB", "#431A2E"), MAIN = P("#5E173B", "#FFEAF2"), MAIN_LIP = P("#2C0619", "#D08CAB"), MAIN_INK = P("#FFD0E1", "#4A1030"), TINT = "#E0407A";
+const BAR = { linear: ["#FFB9D2", "#F0457F", "#B3204F"], from: "leading", to: "trailing" }, DOT = { linear: ["#FFFFFF", "#E08CAE"], from: "topLeading", to: "bottomTrailing" }, DOT_NOW = { linear: ["#94305C", "#3A0A22"], from: "topLeading", to: "bottomTrailing" }, PRIVATE = false;
+const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
+const LEFT = { maxWidth: "infinity", frameAlign: "leading" };
+
+// Copy this line, and read values only by it: ctx.settings can be missing.
+const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings ?? {}).map(([key, s]) => [key, s.default]));
+
+// Dates, from start.js
+const DAY = 86400000;
+const dayAt = (year, month, day) => Date.UTC(year, month - 1, day) / DAY;
+const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
+const dayOf = (when, zone) => {
+  if (typeof when === "string" && /^\d{4}-\d{2}-\d{2}([T ][\d:.]+)?$/.test(when)) return dayAt(+when.slice(0, 4), +when.slice(5, 7), +when.slice(8, 10));
+  if (typeof when === "number" && Math.abs(when) < 1e7) return when;
+  const date = new Date(typeof when === "number" && when >= 1e9 && when < 4e9 ? when * 1000 : when ?? NaN), p = {};
+  if (isNaN(date)) return NaN;
+  for (const { type, value } of formatOf("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(date)) p[type] = +value;
+  return dayAt(p.year, p.month, p.day);
+};
+const partsOf = day => { const d = new Date(day * DAY); return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, n: d.getUTCDate(), weekday: d.getUTCDay() }; };
+const sayDay = (day, locale, options = { weekday: "short", month: "short", day: "numeric" }) => formatOf(locale, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
+const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
+
+const count = (n, one, many = one + "s") => n + " " + (+n === 1 ? one : many);
+const dayNow = ctx => dayOf(ctx.now, ctx.timeZone);
+// The height of a row, so that whole rows fill the room. With more than fit, the page buttons take 24 pt.
+const rowFor = (room, n, most) => { if (room / n >= 32) return Math.min(most, Math.floor(room / n)); const left = room - 24; return Math.floor(left / Math.floor(left / 32)); };
+const num = (ctx, n) => new Intl.NumberFormat(ctx.locale).format(n);
+const prune = (log, day) => { for (const key of Object.keys(log)) if (+key < day - 90) delete log[key]; };
+const t = (s, font, weight = "regular", o = {}) => Text(String(s), { font, weight, color: INK, lineLimit: 1, ...o });
+
+// THE SET'S KIT. Light falls from the top left.
+const lit = (...colors) => ({ linear: colors, from: "topLeading", to: "bottomTrailing" });
+const down = (...colors) => ({ linear: colors, from: "top", to: "bottom" });
+const tube = (...colors) => ({ linear: colors, from: "leading", to: "trailing" });
+const key = (h, w, main, label) => ZStack({ align: "top", height: h, ...(w ? { width: w } : { maxWidth: "infinity" }) },
+  Capsule({ fill: main ? MAIN_LIP : PLATE_LIP, height: h - 3, maxWidth: "infinity", offset: { x: 0, y: 3 } }),
+  ZStack({ height: h - 3, maxWidth: "infinity", background: main ? MAIN : PLATE, clip: "capsule" }, label));
+const iconKey = (action, args, icon, label, d, main, hidden) => Button({ action, args, hidden }, key(d, d, main, Icon(icon, { label, font: 17, weight: "bold", color: main ? MAIN_INK : INK })));
+const wordKey = (action, args, word, label, h, w, main, hidden) => Button({ action, args, hidden }, key(h, w, main, t(word, 15, "bold", { label, color: main ? MAIN_INK : INK, minScale: 0.7, padding: { horizontal: 8 } })));
+
+// The monster: horns, odd eyes, one tooth, always a smile. All in a box of s x s, feet at the bottom. o: arms, back and gear of this widget.
+const FUR = "#7350FA", FUR_HIGH = "#B7A5FF", FUR_LOW = "#4320C4", HORN = "#FFE7BF", SUN = "#FFC62E", SUN_LOW = "#E08A00", MOUTH = "#2A0F5C", ROSE = "#FF7F9E";
+const ARMS = { rest: [0.1, 0.74, 0.9, 0.74], up: [0.07, 0.26, 0.93, 0.26], wave: [0.07, 0.72, 0.94, 0.4] };
+function monster(s, mood, o = {}) {
+  const at = (d, paint) => Path({ d, width: s, height: s, ...paint }), pen = (color, w) => ({ stroke: color, lineWidth: Math.max(1, s * w), lineCap: "round" });
+  const oval = (x, y, w, h, fill, more) => Ellipse({ fill, width: s * w, height: s * h, offset: { x: s * (x - w / 2), y: s * (y - h / 2) }, ...more });
+  const shut = mood === "asleep", party = mood === "party", open = party || mood === "cheerful", fine = s >= 30, [ax, ay, bx, by] = ARMS[o.arms ?? "rest"];
+  const look = mood === "curious" ? 0.16 : mood === "brave" ? -0.1 : 0.02, kit = { at, pen, oval, s };
+  const eye = (x, y, d) => shut ? at([["M", x - d * 0.4, y], ["Q", x, y + d * 0.45, x + d * 0.4, y]], pen("#FFFFFF", 0.05))
+    : party ? at([["M", x - d * 0.4, y + d * 0.2], ["Q", x, y - d * 0.6, x + d * 0.4, y + d * 0.2]], pen("#FFFFFF", 0.06))
+    : [oval(x, y, d, d, "#FFFFFF"), oval(x + d * 0.14, y - d * look, d * 0.56, d * 0.56, "#1B1050"), oval(x + d * 0.24, y - d * (look + 0.12), d * 0.2, d * 0.2, "#FFFFFF"),
+      mood === "drowsy" || mood === "brave" ? at([["A", x, y, d * 0.53, 180, 360], ["Z"]], { fill: "#5A35E0" }) : null];
+  return ZStack({ align: "topLeading", width: s, height: s, label: o.label ?? "Monster", accentable: true },
+    o.back?.(kit), at([["M", 0.2, 0.57], ["L", ax, ay], ["M", 0.8, 0.57], ["L", bx, by]], pen(FUR_LOW, 0.1)),
+    at([["M", 0.38, 0.78], ["L", 0.35, 0.94], ["M", 0.62, 0.78], ["L", 0.65, 0.94]], pen(FUR_LOW, 0.11)),
+    [0.35, 0.65].map(x => Capsule({ fill: down(SUN, SUN_LOW), width: s * 0.23, height: s * 0.12, offset: { x: s * (x - 0.09), y: s * 0.88 } })),
+    at([["M", 0.25, 0.34], ["Q", 0.13, 0.16, 0.17, 0.02], ["Q", 0.35, 0.06, 0.45, 0.2], ["Z"], ["M", 0.75, 0.34], ["Q", 0.87, 0.16, 0.83, 0.02], ["Q", 0.65, 0.06, 0.55, 0.2], ["Z"]], { fill: down(HORN, "#E9A94F") }),
+    at([["M", 0.5, 0.13], ["C", 0.74, 0.13, 0.82, 0.32, 0.85, 0.56], ["C", 0.88, 0.8, 0.7, 0.88, 0.5, 0.88], ["C", 0.3, 0.88, 0.12, 0.8, 0.15, 0.56], ["C", 0.18, 0.32, 0.26, 0.13, 0.5, 0.13], ["Z"]], { fill: lit(FUR_HIGH, FUR, FUR_LOW) }),
+    fine ? [oval(0.5, 0.79, 0.4, 0.15, "#FFFFFF", { opacity: 0.2 }), oval(0.23, 0.6, 0.11, 0.07, ROSE, { opacity: 0.85 }), oval(0.79, 0.58, 0.1, 0.07, ROSE, { opacity: 0.85 })] : null,
+    eye(0.39, 0.42, 0.28), eye(0.65, 0.4, 0.22), mood === "brave" ? oval(0.27, 0.56, 0.06, 0.1, "#9FE0FF") : null,
+    open ? [at([["M", 0.35, 0.6], ["Q", 0.52, 0.65, 0.69, 0.58], ["Q", 0.67, 0.81, 0.52, 0.81], ["Q", 0.38, 0.81, 0.35, 0.6], ["Z"]], { fill: MOUTH }), oval(0.53, 0.755, 0.18, 0.08, ROSE)]
+      : at([["M", 0.36, 0.6], ["Q", 0.53, 0.8, 0.7, 0.58]], pen(MOUTH, 0.055)),
+    at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" }), o.gear?.(kit));
+}
+const put = (x, y, node) => Group({ offset: { x, y } }, node);
+const shade = (x, y, w) => Ellipse({ fill: "#1A0E2E", opacity: 0.26, width: w, height: w * 0.2, offset: { x, y } });
+
+// The last 7 days: a bar grows out of its dot. of(day): { part: 0...1, fill, say }.
+function week(ctx, h, w, of) {
+  const now = dayNow(ctx);
+  return HStack({ spacing: 0 }, Array.from({ length: 7 }, (_, i) => {
+    const day = now - 6 + i, { part, fill, say } = of(day), isToday = i === 6;
+    return [i ? Spacer({ minLength: 0 }) : null, VStack({ spacing: 6, width: 32 },
+      ZStack({ align: "bottom", width: w, height: h, frameAlign: "bottom" }, Capsule({ width: w, height: Math.max(w, h * Math.min(1, part)), fill: part > 0 ? fill ?? BAR : isToday ? DOT_NOW : DOT, ...(PRIVATE ? { privacy: true } : {}) })),
+      t(sayDay(day, ctx.locale, { weekday: "narrow" }), 13, isToday ? "bold" : "regular", { color: isToday ? INK : SOFT, label: sayDay(day, ctx.locale, { weekday: "long" }) + (say ? ", " + say : "") }))];
+  }));
+}
+const head = s => t(s, 17, "semibold", LEFT);
+const rootOf = () => ({ containerBackground: { linear: [SKY, GROUND], from: "top", to: "bottom" }, tint: TINT, color: INK, design: "rounded", fullBleed: true, padding: 0, align: "topLeading", ...FULL, frameAlign: "topLeading" });
+const page = (...kids) => VStack({ align: "leading", spacing: 0, padding: 20, ...FULL, frameAlign: "topLeading" }, kids);
+const gap = () => Spacer({ minLength: 0 });
+const title2 = (value, line, font, f) => VStack({ align: "leading", spacing: 0 }, t(value, font, "bold", { contentTransition: "numericText", accentable: true, ...(PRIVATE ? { privacy: true } : {}) }), t(line, f === "small" ? 13 : 15, "semibold", { color: SOFT }));
+
+// The layout of the set: words at the top left, a scene, the controls, then the week. o: scene(w, h, f), hero(font, f), bar(h, wide, f), week(h, w), facts().
+function board(ctx, o) {
+  const f = ctx.family, W = ctx.width, H = ctx.height;
+  if (f === "small" || f === "medium") return ZStack(rootOf(), o.scene(W, H, f), page(o.hero(28, f), gap(), HStack({ spacing: 0, margin: { horizontal: -4, bottom: -4 }, maxWidth: "infinity" }, gap(), o.bar(36, false, f))));
+  if (f === "extraWide") {
+    const half = Math.round(W / 2);
+    return ZStack(rootOf(), o.scene(half, H, f), HStack({ spacing: 0, ...FULL },
+      VStack({ align: "leading", spacing: 0, padding: 20, width: half, maxHeight: "infinity" }, o.hero(48, f), gap(), HStack({ spacing: 0, margin: { horizontal: -4, bottom: -4 }, maxWidth: "infinity" }, o.bar(40, true, f))),
+      VStack({ align: "leading", spacing: 0, padding: { top: 20, bottom: 20, trailing: 20, leading: 32 }, ...FULL }, head("Last 7 days"), gap(), o.week(160, 24), gap(), o.facts())));
+  }
+  const big = f === "extraLarge", base = big ? 272 : 204;
+  return ZStack(rootOf(), o.scene(W, base, f), page(o.hero(big ? 48 : 34, f), gap(), HStack({ spacing: 0, margin: { horizontal: -4 } }, o.bar(40, true, f)),
+    VStack({ align: "leading", spacing: 12, padding: { top: 20 }, maxWidth: "infinity" }, big ? [head("Last 7 days"), o.week(96, 22), o.facts()] : o.week(34, 14))));
+}
+const facts = (a, b) => HStack({ spacing: 8 }, t(a, 15, "regular", { ...LEFT, color: SOFT }), t(b, 15, "semibold"));
+const week7 = (ctx, test) => Array.from({ length: 7 }, (_, i) => dayNow(ctx) - i).filter(test).length;
+const gauge = (value, max, word, label) => Gauge({ value: Math.min(value, max), max, valueLabel: word, label, style: "circularCapacity" });
+const lines = (icon, name, line, bar) => VStack({ align: "leading", spacing: 3, maxWidth: "infinity", frameAlign: "leading" }, HStack({ spacing: 4 }, Icon(icon, { font: 14, style: "fill" }), Text(name, { font: 15, weight: "semibold" })), line, bar);
+const small15 = (s, o) => Text(s, { font: 15, lineLimit: 1, minScale: 0.6, ...o });
+
+const PAPER = P("#FFFFFF", "#3C2A3A"), PAPER_LOW = P("#F6ECF3", "#2E1F2C"), PAPER_EDGE = P("#C96F95", "#12050C"), PRINT = P("#33202C", "#FFF3F8"), FAINT = P("#33202CB8", "#FFF3F8B0");
+const itemsOf = ctx => { const items = String(settingsOf(ctx).text ?? "").split(/[,;\n]/).map(s => s.trim()).filter(Boolean); return [...new Set(items.length ? items : widget.settings.text.default.split(", "))].slice(0, 12); };
+const doneOf = ctx => { const items = itemsOf(ctx); return ctx.state.done.filter(x => items.includes(x)); };
+const visor = ({ at }) => [at([["M", 0.2, 0.31], ["Q", 0.5, 0.17, 0.8, 0.31], ["L", 0.78, 0.23], ["Q", 0.5, 0.1, 0.22, 0.23], ["Z"]], { fill: "#1F9A6B" }), at([["M", 0.18, 0.32], ["Q", 0.55, 0.2, 0.97, 0.35], ["Q", 0.55, 0.28, 0.18, 0.32], ["Z"]], { fill: "#66E0AE" })];
+const print = (s, font, weight = "regular", o = {}) => Text(String(s), { font, weight, color: PRINT, lineLimit: 1, design: "monospaced", ...o });
+// The paper: straight at the sides, torn by the printer at the top and the bottom, with a shadow.
+function slip(w, h) {
+  const n = Math.round(w / 9), z = 5 / h, d = [["M", 0, z], ...Array.from({ length: n }, (_, i) => [["L", (i + 0.5) / n, 0], ["L", (i + 1) / n, z]]).flat(), ["L", 1, 1 - z], ...Array.from({ length: n }, (_, i) => [["L", (n - i - 0.5) / n, 1], ["L", (n - i - 1) / n, 1 - z]]).flat(), ["Z"]];
+  return ZStack({ align: "topLeading", width: w, height: h }, Path({ d, width: w, height: h, fill: PAPER_EDGE, opacity: 0.55, offset: { x: 0, y: 4 } }), Path({ d, width: w, height: h, fill: down(PAPER, PAPER_LOW) }));
+}
+const rule = () => Path({ d: [["M", 0, 0.5], ["L", 1, 0.5]], stroke: FAINT, lineWidth: 1.5, dash: [4, 4], height: 2, maxWidth: "infinity" });
+const box = on => ZStack({ width: 20, height: 20 }, RoundedRectangle({ radius: 6, fill: on ? lit("#FF9DBF", "#D92E69") : P("#FFFFFF", "#2A1826"), width: 20, height: 20 }), on ? Icon("check", { font: 13, weight: "bold", color: "#3D0319", label: "Done" }) : RoundedRectangle({ radius: 5, stroke: P("#B3557D", "#E8A3C0"), lineWidth: 2, width: 18, height: 18 }));
+
+widget = {
+  layout: 2,
+  settings: {
+    title: { title: "Title", type: "text", default: "To-do" },
+    text: { title: "To-dos, with commas", type: "text", default: "Water plants, Reply to mail, Buy groceries, Call home" },
+  },
+  initialState: { done: [] },
+  actions: {
+    toggle(ctx, a) { const d = doneOf(ctx); ctx.state.done = d.includes(a.name) ? d.filter(x => x !== a.name) : [...d, a.name]; },
+    again(ctx) { ctx.state.done = []; },
+  },
+  render(ctx) {
+    const f = ctx.family, W = ctx.width, H = ctx.height, items = itemsOf(ctx), done = doneOf(ctx), n = items.length, left = n - done.length, name = settingsOf(ctx).title || "To-do";
+    const face = (size, x, y) => [put(x, y, monster(size, !left ? "party" : done.length ? "cheerful" : "curious", { arms: !left ? "up" : "wave", label: "Monster at the till", gear: visor }))];
+    const hero = (font, w) => VStack({ align: "leading", spacing: 0, width: w }, t(left ? left + " left" : "All done", font, "bold", { contentTransition: "numericText", accentable: true, minScale: 0.7 }), f === "small" ? null : t(name, 15, "semibold", { color: SOFT, minScale: 0.7 }));
+    const row = (h, font) => item => { const on = done.includes(item); return Button({ action: "toggle", args: { name: item } }, HStack({ spacing: 8, height: h, maxWidth: "infinity" }, print(item, font, on ? "regular" : "semibold", { color: on ? FAINT : PRINT, minScale: 0.7, layoutPriority: 1, ...(f === "small" ? { design: "rounded", ...LEFT } : {}) }), f === "small" ? null : Path({ d: [["M", 0, 0.5], ["L", 1, 0.5]], stroke: FAINT, opacity: 0.6, lineWidth: 1.5, dash: [1.5, 4], lineCap: "round", height: 2, minWidth: 6, maxWidth: "infinity" }), box(on))); };
+    const list = (room, font, most) => List({ id: "todos", spacing: 0 }, items.map(row(rowFor(room, n, most), font)));
+    const paid = font => VStack({ spacing: 12, ...FULL }, print("Paid in full", font, "bold", { color: P("#B3204F", "#FF9DBF"), padding: { horizontal: 8, vertical: 4 }, border: { color: P("#D92E69", "#FF9DBF"), width: 2 }, cornerRadius: 6, rotation: -5 }), wordKey("again", undefined, "Start again", "Untick all", 36, 0, true));
+    const paper = (x, y, w, h, ...kids) => put(x, y, ZStack({ width: w, height: h }, slip(w, h), VStack({ align: "leading", spacing: 6, width: w, height: h, padding: { horizontal: 12, vertical: f === "medium" ? 9 : 12 } }, kids)));
+    if (f === "small") return ZStack(rootOf(), face(42, W - 58, 8), paper(12, 40, W - 24, 112, left ? list(88, 13, 44) : paid(13)), put(20, 20, hero(17, 80)));
+    if (f === "medium") return ZStack(rootOf(), shade(44, 144, 48), face(74, 32, 76), paper(134, 8, W - 148, 146, left ? list(128, 13, 40) : paid(15)), put(20, 18, hero(28, 108)));
+    const total = [rule(), HStack({ spacing: 8, height: 26 }, print("Total left", 15, "bold", LEFT), print(left + " of " + n, 15, "bold"))];
+    const top = [HStack({ spacing: 8, height: 24 }, print("Item", 13, "regular", { ...LEFT, color: FAINT }), print("Done", 13, "regular", { color: FAINT })), rule()];
+    if (f === "extraWide") { const half = Math.round(W / 2);
+      return ZStack(rootOf(), shade(half / 2 - 66, 326, 140), face(210, half / 2 - 105, 122), paper(half, 16, W - half - 16, H - 32, left ? [top, list(220, 15, 52), total] : [top, paid(20), total]), put(20, 20, hero(48, half - 40))); }
+    const big = f === "extraLarge", y = big ? 164 : 100, size = big ? 150 : 92;
+    return ZStack(rootOf(), face(size, W - size - 28, y - size * 0.8), paper(16, y, W - 32, H - y - 18, left ? [top, list(H - y - 18 - 24 - 84, 15, 52), total] : [top, paid(20), total]), put(20, 20, hero(big ? 48 : 34, big ? 160 : 180)));
+  },
+  lockScreen: {
+    circular: ctx => gauge(doneOf(ctx).length, itemsOf(ctx).length, String(itemsOf(ctx).length - doneOf(ctx).length), "Left"),
+    rectangular: ctx => lines("list-checks", "To-do", small15(itemsOf(ctx).find(x => !doneOf(ctx).includes(x)) ?? "All done"), Progress({ value: doneOf(ctx).length, total: itemsOf(ctx).length })),
+    inline: ctx => Text(itemsOf(ctx).length - doneOf(ctx).length ? (itemsOf(ctx).length - doneOf(ctx).length) + " to-dos left" : "All to-dos done"),
+  },
+  extraWide: ctx => widget.render(ctx),
+};

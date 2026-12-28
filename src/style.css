@@ -1,0 +1,86 @@
+@font-face { font-family: Nunito; src: url(nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+:root { --paper: #F5F5F3; --card: #FFFFFF; --ink: #1B1430; --soft: #5E5870; --line: #DEDCE4; --track: #E7E6EA; --on: #1B1430; --on-ink: #FFFFFF; --focus: #7350FA; color-scheme: light; }
+[data-mode="dark"] { --paper: #121016; --card: #1D1A24; --ink: #F4F1FA; --soft: #ABA5BA; --line: #322E3D; --track: #2A2633; --on: #F4F1FA; --on-ink: #1B1430; --focus: #A38CFF; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.5 Nunito, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.top { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 8px 24px; max-width: 1320px; margin: 0 auto; padding: 32px 32px 24px; }
+h1 { font-size: 28px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; }
+.top p { color: var(--soft); }
+main { max-width: 1320px; margin: 0 auto; padding: 0 32px; }
+footer { max-width: 1320px; margin: 0 auto; padding: 32px; color: var(--soft); font-size: 14px; }
+footer p { max-width: 68ch; }
+
+/* Choices */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 14px; background: var(--track); }
+.seg.wrap { display: grid; grid-template-columns: repeat(3, 1fr); }
+.seg button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 11px; background: none; font-weight: 600; font-size: 15px; white-space: nowrap; color: var(--soft); }
+.seg button[aria-pressed="true"] { background: var(--on); color: var(--on-ink); }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.acts button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: none; font-weight: 600; font-size: 15px; }
+@media (hover: hover) { .acts button:hover { border-color: var(--ink); } .seg button:hover { color: var(--ink); } .seg button[aria-pressed="true"]:hover { color: var(--on-ink); } }
+
+/* One widget */
+#picker { display: flex; gap: 12px; overflow-x: auto; padding: 8px 8px 20px; margin: 0 -8px; scrollbar-width: none; }
+#picker > button { flex: none; padding: 0; border: 0; background: none; border-radius: 20px; text-align: center; font-weight: 600; font-size: 14px; color: var(--soft); }
+#picker .thumb { display: block; width: 104px; height: 104px; margin-bottom: 6px; border-radius: 20px; overflow: hidden; outline: 3px solid transparent; outline-offset: 2px; }
+#picker [aria-current="true"] { color: var(--ink); }
+#picker [aria-current="true"] .thumb { outline-color: var(--ink); }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) 336px; border-radius: 28px; overflow: hidden; background: var(--card); }
+#stage { min-height: 640px; display: grid; place-items: center; overflow: hidden; background: var(--stage); }
+#panel { display: grid; align-content: start; gap: 24px; padding: 28px 24px; }
+h2 { font-size: 22px; font-weight: 800; line-height: 1.25; }
+h3 { font-size: 15px; font-weight: 700; }
+.field { display: grid; gap: 10px; justify-items: start; }
+.field:empty { display: none; }
+.field .seg.wrap { width: 100%; }
+.field .seg.wrap button { padding: 0 6px; }
+#about, .note { color: var(--soft); font-size: 15px; }
+.note:empty { display: none; }
+.set { display: grid; gap: 6px; width: 100%; font-weight: 700; font-size: 15px; }
+.set span { display: flex; justify-content: space-between; }
+.set output { font-variant-numeric: tabular-nums; }
+.set input[type="range"] { width: 100%; height: 28px; margin: 0; accent-color: var(--focus); }
+.set input[type="text"], .set select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-weight: 400; font-size: 16px; }
+
+/* All widgets */
+#home { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; padding: 32px 0; }
+@media (max-width: 960px) { #home { gap: calc(18px * var(--k, 1)); padding: 12px 0; } }
+
+/* Widgets: engine.js places each part, the transitions carry it to its next place */
+.widget { position: relative; overflow: hidden; border-radius: 26px; transform-origin: 0 0; user-select: none; -webkit-user-select: none; font-size: 0; line-height: 0; text-align: left; }
+.lock .widget { overflow: visible; border-radius: 0; }
+.widget div, .widget button, .widget span, .widget i, .widget svg { position: absolute; display: block; margin: 0; padding: 0; border: 0; }
+.widget div, .widget button { transition: left 0.45s var(--spring), top 0.45s var(--spring), opacity 0.25s; }
+.widget i { transition: left 0.35s ease-out, top 0.35s ease-out, width 0.35s ease-out, height 0.35s ease-out; }
+.widget span { white-space: nowrap; overflow: hidden; }
+.widget svg { overflow: visible; }
+.widget button { background: none; -webkit-tap-highlight-color: transparent; border-radius: 12px; }
+.widget button:active:not(:disabled) > * { transform: translateY(2px); }
+:root { --spring: cubic-bezier(0.3, 1.35, 0.5, 1); }
+@media (prefers-reduced-motion: reduce) { .widget * { transition: none !important; } }
+.lock { display: grid; gap: 28px; justify-items: center; padding: 44px 40px; border-radius: 40px; background: linear-gradient(#3B3563, #17132B); }
+.lock .row { display: flex; gap: 24px; align-items: center; }
+.lock .time { color: #FFFFFF; font: 700 72px/1 Nunito, sans-serif; font-variant-numeric: tabular-nums; }
+
+.embed body { background: transparent; }
+.embed .top, .embed footer, .embed #picker, .embed #panel { display: none; }
+.embed main { max-width: none; padding: 0; }
+.embed .bench { display: block; border-radius: 0; background: none; }
+.embed #stage { min-height: 0; height: 100vh; background: none; }
+
+@media (max-width: 960px) {
+  .top { grid-template-columns: 1fr; padding: 20px 20px 16px; }
+  .top .seg { justify-self: start; }
+  main { padding: 0 20px; }
+  .bench { grid-template-columns: 1fr; margin: 0 -20px; border-radius: 0; }
+  #stage { min-height: 0; height: 430px; }
+  #picker { gap: 10px; margin: 0 -20px; padding: 8px 20px 16px; }
+  #picker .thumb { width: 84px; height: 84px; border-radius: 16px; }
+  footer { padding: 24px 20px 40px; }
+}

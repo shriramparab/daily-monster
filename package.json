@@ -1,0 +1,9 @@
+{
+  "name": "daily-monster",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Eight iPhone widgets with one monster, and a browser playground that runs their real code.",
+  "scripts": { "build": "node scripts/build.mjs", "dev": "node scripts/build.mjs && node scripts/serve.mjs" },
+  "devDependencies": { "@fontsource-variable/nunito": "^5.0.0", "@phosphor-icons/core": "^2.1.1" }
+}

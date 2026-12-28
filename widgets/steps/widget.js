@@ -1,0 +1,190 @@
+// Stair climber: ten stairs are the daily goal, and a small blob stands on the stair you have reached.
+const P = (light, dark) => ({ light, dark });
+const SKY = P("#EDFFF6", "#1A473D"), GROUND = P("#B4E8D0", "#0B231E"), INK = P("#123B33", "#EAFBF3"), SOFT = P("#123B33D9", "#EAFBF3C0");
+const STAIR = "#FF6B5C";
+// A stair has 3 faces: its front, the tread on top, and the riser at its left side.
+const DONE = { front: ["#FF7D69", "#D8402F"], tread: "#FFC0B0", riser: "#B93426" };
+const LEFTOVER = { front: [P("#5DBE97", "#4B9A85"), P("#2B8A64", "#1D5648")], tread: P("#F4FFFA", "#8CCDB9"), riser: P("#1F7452", "#174A3E") };
+const PLATE = P("#FFFFFF", "#4A8F7D"), PLATE_LIP = P("#8CC4AB", "#24584B"), MAIN = P("#1B5447", "#F2FFF9"), MAIN_LIP = P("#08231D", "#8FC2AF");
+const BAR = { linear: ["#FFA08F", "#FF6B5C", "#CC3D2E"], from: "leading", to: "trailing" }, DOT = { linear: [P("#C6F0DD", "#3F7F6E"), P("#6DBF9C", "#1D4D41")], from: "topLeading", to: "bottomTrailing" }, DOT_NOW = { linear: [P("#3E8572", "#FFFFFF"), P("#0C2B25", "#A9D6C5")], from: "topLeading", to: "bottomTrailing" };
+const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
+const LEFT = { maxWidth: "infinity", frameAlign: "leading" };
+
+// Copy this line, and read values only by it: ctx.settings can be missing.
+const settingsOf = ctx => ctx.settings ?? Object.fromEntries(Object.entries(widget.settings).map(([key, s]) => [key, s.default]));
+
+// Dates, from start.js
+const DAY = 86400000;
+const dayAt = (year, month, day) => Date.UTC(year, month - 1, day) / DAY;
+const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
+const dayOf = (when, zone) => {
+  if (typeof when === "string" && /^\d{4}-\d{2}-\d{2}([T ][\d:.]+)?$/.test(when)) return dayAt(+when.slice(0, 4), +when.slice(5, 7), +when.slice(8, 10));
+  if (typeof when === "number" && Math.abs(when) < 1e7) return when;
+  const date = new Date(typeof when === "number" && when >= 1e9 && when < 4e9 ? when * 1000 : when ?? NaN), p = {};
+  if (isNaN(date)) return NaN;
+  for (const { type, value } of formatOf("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(date)) p[type] = +value;
+  return dayAt(p.year, p.month, p.day);
+};
+const partsOf = day => { const d = new Date(day * DAY); return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, n: d.getUTCDate(), weekday: d.getUTCDay() }; };
+const sayDay = (day, locale, options = { weekday: "short", month: "short", day: "numeric" }) => formatOf(locale, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
+const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
+
+// Steps
+const MAX = 99999;
+const dayNow = ctx => dayOf(ctx.now, ctx.timeZone);
+const today = ctx => ctx.state.log[dayNow(ctx)] ?? 0;
+const goalOf = ctx => settingsOf(ctx).dailyGoal;
+const say = (ctx, n) => new Intl.NumberFormat(ctx.locale).format(n);
+const lastAdds = ctx => (ctx.state.adds.day === dayNow(ctx) ? ctx.state.adds.list : []);
+
+const t = (s, font, weight = "regular", o = {}) => Text(String(s), { font, weight, color: INK, lineLimit: 1, ...o });
+
+// DEPTH. Light falls from the top left. key: a raised button with a darker lip under its face. ball: a round, lit fill for bars and dots.
+const lit = (...colors) => ({ linear: colors, from: "topLeading", to: "bottomTrailing" });
+const down = (...colors) => ({ linear: colors, from: "top", to: "bottom" });
+const key = (h, w, main, label) => ZStack({ align: "top", height: h, ...(w ? { width: w } : { maxWidth: "infinity" }) },
+  Capsule({ fill: main ? MAIN_LIP : PLATE_LIP, height: h - 3, maxWidth: "infinity", offset: { x: 0, y: 3 } }),
+  ZStack({ height: h - 3, maxWidth: "infinity", background: main ? MAIN : PLATE, clip: "capsule" }, label));
+
+// The stairs from index a to b as solid blocks, seen a little from above. top(i): the y of the front edge of stair i. z: how deep a tread is.
+function flight(a, b, w, h, top, z, look, more) {
+  if (a >= b) return null;
+  const sw = w / 10, at = (x, y) => [Math.max(0, x) / w, y / h], front = [["M", ...at(a * sw, h)]], treads = [], risers = [];
+  for (let i = a; i < b; i++) {
+    const x = i * sw, y = top(i), low = i ? top(i - 1) : y;
+    front.push(["L", ...at(x, y)], ["L", ...at(x + sw, y)]);
+    treads.push(["M", ...at(x, y)], ["L", ...at(x + sw, y)], ["L", ...at(x + sw - z, y - z)], ["L", ...at(x - z, y - z)], ["Z"]);
+    if (i) risers.push(["M", ...at(x, y)], ["L", ...at(x, low)], ["L", ...at(x - z, low - z)], ["L", ...at(x - z, y - z)], ["Z"]);
+  }
+  front.push(["L", ...at(b * sw, h)], ["Z"]);
+  const face = (d, fill) => (d.length ? Path({ d, width: w, height: h, fill }) : null);
+  return ZStack({ align: "topLeading", width: w, height: h, ...more }, face(treads, look.tread), face(risers, look.riser), face(front, down(...look.front)));
+}
+
+// The monster: horns, odd eyes, one tooth. All in a box of s x s, feet at the bottom.
+// mood: asleep at 0, curious, cheerful, thrilled near the goal, party at the goal. beat: 0 or 1, so each tap swaps its feet and arms.
+const FUR = "#7350FA", FUR_HIGH = "#B7A5FF", FUR_LOW = "#4320C4", HORN = "#FFE7BF", SUN = "#FFC62E", SUN_LOW = "#E08A00", MOUTH = "#2A0F5C", ROSE = "#FF7F9E";
+const moodOf = part => (part <= 0 ? "asleep" : part >= 1 ? "party" : part >= 0.8 ? "thrilled" : part >= 0.4 ? "cheerful" : "curious");
+function monster(s, mood, beat) {
+  const at = (d, paint) => Path({ d, width: s, height: s, ...paint }), pen = (color, w) => ({ stroke: color, lineWidth: Math.max(1, s * w), lineCap: "round" });
+  const oval = (x, y, w, h, fill, o) => Ellipse({ fill, width: s * w, height: s * h, offset: { x: s * (x - w / 2), y: s * (y - h / 2) }, ...o });
+  const asleep = mood === "asleep", party = mood === "party", open = party || mood === "thrilled" || mood === "cheerful", fine = s >= 30;
+  const arms = asleep ? [["M", 0.2, 0.6], ["L", 0.1, 0.74], ["M", 0.8, 0.6], ["L", 0.9, 0.74]] : party ? [["M", 0.2, 0.55], ["L", 0.07, 0.26], ["M", 0.8, 0.55], ["L", 0.93, 0.26]]
+    : beat ? [["M", 0.2, 0.58], ["L", 0.07, 0.72], ["M", 0.8, 0.58], ["L", 0.94, 0.44]] : [["M", 0.2, 0.58], ["L", 0.07, 0.44], ["M", 0.8, 0.58], ["L", 0.94, 0.7]];
+  const feet = asleep || party ? [[0.35, 1], [0.65, 1]] : beat ? [[0.3, 1], [0.72, 0.94]] : [[0.32, 0.94], [0.68, 1]];
+  const eye = (x, y, d) => asleep ? at([["M", x - d * 0.4, y], ["Q", x, y + d * 0.45, x + d * 0.4, y]], pen("#FFFFFF", 0.05))
+    : party ? at([["M", x - d * 0.4, y + d * 0.2], ["Q", x, y - d * 0.6, x + d * 0.4, y + d * 0.2]], pen("#FFFFFF", 0.06))
+    : [oval(x, y, d, d, "#FFFFFF"), oval(x + d * 0.14, y - d * (mood === "curious" ? 0.16 : 0.02), d * 0.56, d * 0.56, "#1B1050"), oval(x + d * 0.24, y - d * (mood === "curious" ? 0.28 : 0.14), d * 0.2, d * 0.2, "#FFFFFF")];
+  return ZStack({ align: "topLeading", width: s, height: s, label: { asleep: "Monster asleep", curious: "Monster setting off", cheerful: "Monster on its way", thrilled: "Monster almost there", party: "Monster cheering at the goal" }[mood] },
+    // The tails of the headband fly behind it.
+    at([["M", 0.22, 0.27], ["L", 0.02, 0.17], ["L", 0.06, 0.27], ["L", 0.01, 0.37], ["Z"]], { fill: SUN_LOW }),
+    at(arms, pen(FUR_LOW, 0.1)),
+    at(feet.flatMap(([x, y], i) => [["M", i ? 0.62 : 0.38, 0.78], ["L", x, y - 0.06]]), pen(FUR_LOW, 0.11)),
+    feet.map(([x, y]) => Capsule({ fill: down(SUN, SUN_LOW), width: s * 0.23, height: s * 0.12, offset: { x: s * (x - 0.09), y: s * (y - 0.12) } })),
+    at([["M", 0.25, 0.34], ["Q", 0.13, 0.16, 0.17, 0.02], ["Q", 0.35, 0.06, 0.45, 0.2], ["Z"], ["M", 0.75, 0.34], ["Q", 0.87, 0.16, 0.83, 0.02], ["Q", 0.65, 0.06, 0.55, 0.2], ["Z"]], { fill: down(HORN, "#E9A94F") }),
+    at([["M", 0.5, 0.13], ["C", 0.74, 0.13, 0.82, 0.32, 0.85, 0.56], ["C", 0.88, 0.8, 0.7, 0.88, 0.5, 0.88], ["C", 0.3, 0.88, 0.12, 0.8, 0.15, 0.56], ["C", 0.18, 0.32, 0.26, 0.13, 0.5, 0.13], ["Z"]], { fill: lit(FUR_HIGH, FUR, FUR_LOW) }),
+    fine ? [oval(0.5, 0.79, 0.4, 0.15, "#FFFFFF", { opacity: 0.2 }), oval(0.23, 0.6, 0.11, 0.07, ROSE, { opacity: 0.85 }), oval(0.79, 0.58, 0.1, 0.07, ROSE, { opacity: 0.85 })] : null,
+    at([["M", 0.235, 0.275], ["Q", 0.5, 0.175, 0.765, 0.275]], { ...pen(SUN, 0.085), lineCap: "butt" }),
+    eye(0.39, 0.42, 0.28), eye(0.65, 0.4, 0.22),
+    open ? [at([["M", 0.35, 0.6], ["Q", 0.52, 0.65, 0.69, 0.58], ["Q", 0.67, 0.81, 0.52, 0.81], ["Q", 0.38, 0.81, 0.35, 0.6], ["Z"]], { fill: MOUTH }), oval(0.53, 0.755, 0.18, 0.08, ROSE)]
+      : at([["M", 0.36, 0.6], ["Q", 0.53, 0.8, 0.7, 0.58]], pen(MOUTH, 0.055)),
+    at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" }));
+}
+
+// Stairs and climber. first: the y of the lowest stair. rise: how much each one is higher. h: the y where they end.
+function scene(ctx, w, h, first, rise, size) {
+  const n = today(ctx), goal = goalOf(ctx), k = Math.min(10, Math.floor((n * 10) / goal)), top = i => first - i * rise, at = Math.max(0, k - 1), sw = w / 10;
+  const z = Math.min(sw * 0.3, size * 0.24), mid = at * sw + sw / 2 - z / 2, x = Math.min(w - size - 4, Math.max(8, mid - size / 2)), y = top(at) - z * 0.4;
+  return ZStack({ align: "topLeading", width: w, height: h, frameAlign: "topLeading" },
+    flight(k, 10, w, h, top, z, LEFTOVER, { opacity: 0.6 }), flight(0, k, w, h, top, z, DONE, { accentable: true }),
+    Ellipse({ fill: "#1A0E2E", opacity: 0.28, width: size * 0.6, height: size * 0.14, offset: { x: x + size * 0.24, y: y - size * 0.08 } }),
+    Group({ offset: { x, y: y - size } }, monster(size, moodOf(n / goal), lastAdds(ctx).length % 2)));
+}
+
+function hero(ctx, font, small) {
+  const n = today(ctx), goal = goalOf(ctx);
+  const line = n === 0 ? "steps to go" : n >= goal ? "Goal reached" : small ? "steps today" : "of " + say(ctx, goal) + " steps";
+  return VStack({ align: "leading", spacing: 0 },
+    t(say(ctx, n || goal), font, "bold", { contentTransition: "numericText", accentable: true }), t(line, small || ctx.family === "medium" ? 13 : 15, "semibold", { color: SOFT }));
+}
+
+const undo = (ctx, d) => Button({ action: "undo", hidden: lastAdds(ctx).length === 0 },
+  key(d, d, false, Icon("arrow-bend-up-left", { label: "Undo", font: 17, weight: "semibold", color: INK })));
+const adder = (ctx, part, main, o) => {
+  const n = Math.round(settingsOf(ctx).quickAddAmount * part);
+  return Button({ action: "add", args: { part } }, key(o.height, o.width, main, t("+" + say(ctx, n), 15, "bold", { label: "Add " + say(ctx, n) + " steps", color: main ? GROUND : INK })));
+};
+const bar = (ctx, h, wide) => HStack({ spacing: 8 }, undo(ctx, h),
+  adder(ctx, 0.1, false, wide ? { height: h, width: 92 } : { height: h, width: 64 }), adder(ctx, 1, true, wide ? { height: h, maxWidth: "infinity" } : { height: h, width: 84 }));
+
+// The last 7 days: a bar grows out of its dot and is full at the goal.
+function week(ctx, h, w) {
+  const now = dayNow(ctx), goal = goalOf(ctx);
+  return HStack({ spacing: 0 }, Array.from({ length: 7 }, (_, i) => {
+    const day = now - 6 + i, got = ctx.state.log[day] ?? 0, isToday = i === 6;
+    return [i ? Spacer({ minLength: 0 }) : null, VStack({ spacing: 6, width: 32 },
+      ZStack({ align: "bottom", width: w, height: h, frameAlign: "bottom" }, Capsule({ width: w, height: Math.max(w, h * Math.min(1, got / goal)), fill: got > 0 ? BAR : isToday ? DOT_NOW : DOT })),
+      t(sayDay(day, ctx.locale, { weekday: "narrow" }), 13, isToday ? "bold" : "regular", { color: isToday ? INK : SOFT, label: sayDay(day, ctx.locale, { weekday: "long" }) + ", " + say(ctx, got) + " steps" }))];
+  }));
+}
+function facts(ctx) {
+  const now = dayNow(ctx), goal = goalOf(ctx), hit = Array.from({ length: 7 }, (_, i) => ctx.state.log[now - i] ?? 0).filter(v => v >= goal).length;
+  return HStack({ spacing: 8 }, t("1 stair is " + say(ctx, Math.round(goal / 10)) + " steps", 15, "regular", { ...LEFT, color: SOFT }),
+    t(hit + " of 7 goal days", 15, "semibold"));
+}
+const head = s => t(s, 17, "semibold", LEFT);
+
+widget = {
+  layout: 2,
+  settings: {
+    dailyGoal: { title: "Daily goal", type: "number", min: 1000, max: 50000, step: 500, default: 10000 },
+    quickAddAmount: { title: "Quick add amount", type: "number", min: 100, max: 5000, step: 100, default: 1000 },
+  },
+  initialState: { log: {}, adds: { day: 0, list: [] } },
+  refreshMinutes: 720,
+  timeline(ctx) { return midnights(ctx.now); },
+  actions: {
+    add(ctx, args) {
+      const day = dayNow(ctx), before = today(ctx), next = Math.min(MAX, before + Math.round(settingsOf(ctx).quickAddAmount * (args?.part ?? 1)));
+      if (next === before) return;
+      ctx.state.adds = { day, list: [...lastAdds(ctx), next - before].slice(-40) };
+      ctx.state.log[day] = next;
+      for (const key of Object.keys(ctx.state.log)) if (+key < day - 90) delete ctx.state.log[key];
+    },
+    undo(ctx) {
+      const list = [...lastAdds(ctx)], day = dayNow(ctx);
+      if (!list.length) return;
+      ctx.state.log[day] = Math.max(0, today(ctx) - list.pop());
+      ctx.state.adds = { day, list };
+    },
+  },
+  render(ctx) {
+    const f = ctx.family, W = ctx.width, H = ctx.height, gap = Spacer({ minLength: 0 });
+    const root = { containerBackground: { linear: [SKY, GROUND], from: "top", to: "bottom" }, tint: STAIR, color: INK, design: "rounded", fullBleed: true, padding: 0, align: "topLeading", ...FULL };
+    const page = (...kids) => VStack({ align: "leading", spacing: 0, padding: 20, ...FULL, frameAlign: "topLeading" }, kids);
+    if (f === "small") return ZStack(root, scene(ctx, W, H, 127, 5.6, 27),
+      page(hero(ctx, 28, true), gap, HStack({ spacing: 8, margin: { trailing: -4, bottom: -4 } }, Spacer({ minLength: 0 }), undo(ctx, 36),
+        Button({ action: "add", args: { part: 1 } }, key(36, 36, true, Icon("plus", { label: "Add " + say(ctx, settingsOf(ctx).quickAddAmount) + " steps", font: 17, weight: "bold", color: GROUND }))))));
+    if (f === "medium") return ZStack(root, scene(ctx, W, H, 126, 8, 32),
+      page(hero(ctx, 28), gap, HStack({ spacing: 0, margin: { trailing: -4, bottom: -4 } }, Spacer({ minLength: 0 }), bar(ctx, 36))));
+    if (f === "extraWide") {
+      const half = Math.round(W / 2);
+      return ZStack(root, scene(ctx, half, H, 262, 17, 60), HStack({ spacing: 0, ...FULL },
+        VStack({ align: "leading", spacing: 0, padding: 20, width: half, maxHeight: "infinity" }, hero(ctx, 48), gap, HStack({ spacing: 0, margin: { horizontal: -4, bottom: -4 }, maxWidth: "infinity" }, bar(ctx, 40, true))),
+        VStack({ align: "leading", spacing: 0, padding: { top: 20, bottom: 20, trailing: 20, leading: 32 }, ...FULL }, head("Last 7 days"), gap, week(ctx, 160, 24), gap, facts(ctx))));
+    }
+    const big = f === "extraLarge", base = big ? 272 : 204;
+    return ZStack(root, scene(ctx, W, base, base - 22, big ? 15 : 12, big ? 56 : 44),
+      page(hero(ctx, big ? 48 : 34), gap, HStack({ spacing: 0, margin: { horizontal: -4 } }, bar(ctx, 40, true)), VStack({ align: "leading", spacing: 12, padding: { top: 20 }, maxWidth: "infinity" }, big ? [head("Last 7 days"), week(ctx, 96, 22), facts(ctx)] : week(ctx, 34, 14))));
+  },
+  lockScreen: {
+    circular: ctx => Gauge({ value: Math.min(today(ctx), goalOf(ctx)), max: goalOf(ctx), valueLabel: today(ctx) < 1000 ? String(today(ctx)) : (Math.floor(today(ctx) / 100) / 10) + "K", label: "Steps", style: "circularCapacity" }),
+    rectangular: ctx => VStack({ align: "leading", spacing: 3, maxWidth: "infinity", frameAlign: "leading" },
+      HStack({ spacing: 4 }, Icon("person-simple-walk", { font: 14, style: "fill" }), Text("Steps", { font: 15, weight: "semibold" })),
+      Text(say(ctx, today(ctx)) + " of " + say(ctx, goalOf(ctx)), { font: 15, lineLimit: 1, minScale: 0.6 }),
+      Progress({ value: Math.min(today(ctx), goalOf(ctx)), total: goalOf(ctx) })),
+    inline: ctx => Text(say(ctx, today(ctx)) + " steps today"),
+  },
+  control: ctx => ({ title: "Add steps", value: say(ctx, today(ctx)) + " steps", icon: "person-simple-walk", action: "add", args: { part: 1 } }),
+  extraWide: ctx => widget.render(ctx),
+};

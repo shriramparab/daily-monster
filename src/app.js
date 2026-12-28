@@ -1,0 +1,165 @@
+import { draw, forgetFonts, nodes } from "./engine.js";
+
+const LIST = [
+  { id: "steps", name: "Stair Steps", short: "Steps", about: "Climb ten stairs to the day's step goal.", stage: ["#D3EFE1", "#15332C"], home: "small" },
+  { id: "water", name: "Wave Water", short: "Water", about: "The sea rises with every glass.", stage: ["#CDE6F8", "#12293D"], home: "small" },
+  { id: "sleep", name: "Star Sleep", short: "Sleep", about: "One star lights up for each hour slept.", stage: ["#DAD9F1", "#1C1A3C"], home: "medium" },
+  { id: "mood", name: "Mood Monster", short: "Mood", about: "The weather follows how the day feels.", stage: ["#FBEBC0", "#35290E"], home: "medium" },
+  { id: "calories", name: "Snack Stack", short: "Calories", about: "Each pancake is a tenth of the calorie goal.", stage: ["#FBE0CD", "#371C10"], home: "medium" },
+  { id: "focus", name: "Deep Focus", short: "Focus", about: "A timer dive. Finished sessions leave a pearl.", stage: ["#CBE6E8", "#0D2C33"], home: "small" },
+  { id: "habits", name: "Habit Garden", short: "Habits", about: "Every habit you tick grows a flower.", stage: ["#DAF1C6", "#1C3114"], home: "small" },
+  { id: "todo", name: "To-do Receipt", short: "To-do", about: "Your list printed as a bill. Tick it down to zero.", stage: ["#FAD8E5", "#38162A"], home: "medium" },
+];
+const SIZES = { small: ["Small", 162, 162], medium: ["Medium", 342, 162], large: ["Large", 342, 358], extraLarge: ["Tall", 342, 554], extraWide: ["iPad", 742, 358], lock: ["Lock Screen", 340, 330] };
+const MINUTE = 60000, DAY = 24 * 60 * MINUTE, $ = id => document.getElementById(id), root = document.documentElement;
+const query = new URLSearchParams(location.search), embed = query.has("embed"), KEY = "daily-monster-1";
+
+// What a visitor logs is kept in this browser.
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* no storage: start fresh */ }
+const ui = { view: query.get("view") === "all" ? "all" : "one", id: LIST.some(w => w.id === query.get("widget")) ? query.get("widget") : "steps", size: SIZES[query.get("size")] ? query.get("size") : "medium", mode: root.dataset.mode };
+let ahead = 0;   // how far the visitor has moved the clock, in ms
+const now = () => Date.now() + ahead;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(LIST.map(w => [w.id, { state: w.state, settings: w.settings }])))); } catch { /* full or blocked */ } };
+
+const defaults = w => Object.fromEntries(Object.entries(w.code.settings ?? {}).map(([key, s]) => [key, s.default]));
+const fresh = w => structuredClone(w.code.initialState ?? {});
+const ctxOf = (w, family, width, height) => ({ state: w.state, settings: w.settings, family, width, height, now: now(), locale: "en-US", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, units: { hours: 12, system: "us", temperature: "fahrenheit" }, process: "app", isPreview: false });
+
+// A sample week. Today is the first entry of each list, then yesterday, and so on.
+const today = () => { const d = new Date(now()); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
+const week = list => Object.fromEntries(list.map((v, i) => [today() - i, v]));
+const SAMPLES = {
+  steps: () => ({ log: week([6000, 8200, 10400, 5100, 9300, 10000, 7400]), adds: { day: 0, list: [] } }),
+  water: () => ({ log: week([5, 8, 6, 7, 3, 8, 6]) }),
+  sleep: () => ({ log: week([7, 6.5, 8, 8.5, 5, 7.5, 7]) }),
+  mood: () => ({ log: week([4, 3, 5, 2, 4, 1, 3]) }),
+  calories: () => ({ log: week([1250, 1850, 2100, 1500, 1950, 1700, 2000]), adds: { day: 0, list: [] } }),
+  focus: () => ({ log: week([2, 3, 4, 1, 4, 2, 3]), run: null }),
+  habits: w => { const names = String(w.settings.habits).split(",").map(s => s.trim()).filter(Boolean).slice(0, 6), of = names.length; return { log: week([[0, 1], [0, 1, 2, 3], [0, 2], [1], [0, 1, 3], [0, 1, 2, 3], [2, 3]].map(on => ({ done: names.filter((_, i) => on.includes(i)), of }))) }; },
+  todo: w => ({ done: String(w.settings.text).split(",").map(s => s.trim()).slice(0, 2) }),
+};
+
+// Drawing. Each place that shows a widget is a view, and all of them are drawn again after a tap.
+const views = new Set(), pages = {};
+function view(holder, w, family, { scale = 1, inert = false } = {}) {
+  const [, width, height] = SIZES[family], outer = document.createElement(inert ? "span" : "div"), el = document.createElement("div");
+  outer.style.cssText = `display:block;width:${width * scale}px;height:${height * scale}px`;
+  el.className = "widget"; el.style.cssText = `width:${width}px;height:${height}px;transform:scale(${scale})`;
+  if (inert) { el.inert = true; el.setAttribute("aria-hidden", "true"); } else { el.setAttribute("role", "group"); el.setAttribute("aria-label", w.name); }
+  outer.append(el); holder.append(outer);
+  const v = { w, el, live: false, draw() { v.live = draw(el, w.code.render(ctxOf(w, family, width, height)), width, height, hooks(w, family)); } };
+  views.add(v); v.draw();
+  return v;
+}
+const hooks = (w, family, mode = ui.mode) => ({
+  mode, now: now(), pages: Object.fromEntries(Object.entries(pages).filter(([k]) => k.startsWith(w.id + family)).map(([k, v]) => [k.slice((w.id + family + ".").length), v])),
+  turn(id, page) { pages[w.id + family + "." + id] = page; redraw(w); },
+  async act(name, args) { const [, width, height] = SIZES[family]; await w.code.actions[name](ctxOf(w, family, width, height), args ?? {}); save(); redraw(w); },
+});
+const redraw = w => { for (const v of views) if (!w || v.w === w) v.draw(); };
+const drop = holder => { for (const v of views) if (holder.contains(v.el)) views.delete(v); holder.replaceChildren(); };
+
+function lock(holder, w, scale) {
+  const wrap = document.createElement("div"), parts = [["inline", 250, 22], ["circular", 58, 58], ["rectangular", 160, 58]];
+  wrap.className = "lock"; wrap.style.zoom = scale;
+  wrap.innerHTML = '<div class="slot"></div><div class="time"></div><div class="row"></div>';
+  holder.append(wrap);
+  const els = parts.map(([kind, width, height], i) => { const el = document.createElement("div"); el.className = "widget"; el.style.cssText = `width:${width}px;height:${height}px`; (i ? wrap.children[2] : wrap.children[0]).append(el); return [el, kind, width, height]; });
+  const v = { w, el: wrap, live: false, draw() {
+    wrap.children[1].textContent = new Date(now()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/ [AP]M/, "");
+    v.live = false;
+    for (const [el, kind, width, height] of els) { const tree = nodes.ZStack({ maxWidth: "infinity", maxHeight: "infinity" }, w.code.lockScreen[kind](ctxOf(w, kind, width, height))); v.live = draw(el, tree, width, height, { ...hooks(w, kind, "dark"), color: "#FFFFFF" }) || v.live; }
+  } };
+  views.add(v); v.draw();
+}
+
+// The page
+const button = (text, on, pressed) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = on; if (pressed !== undefined) b.setAttribute("aria-pressed", pressed); return b; };
+const choices = (el, list, value, pick) => { if (!el.children.length) el.append(...list.map(([v, text]) => { const b = button(text, () => pick(v), false); b.dataset.v = v; return b; })); for (const b of el.children) b.setAttribute("aria-pressed", b.dataset.v === value); };
+const current = () => LIST.find(w => w.id === ui.id);
+const remember = () => { const q = new URLSearchParams({ widget: ui.id, size: ui.size, mode: ui.mode }); if (ui.view === "all") q.set("view", "all"); if (embed) q.set("embed", ""); history.replaceState(null, "", "?" + q); };
+
+function stage() {
+  const w = current(), fit = $("fit"), room = $("stage"), [, width, height] = SIZES[ui.size], pad = embed ? 0 : innerWidth < 700 ? 32 : 72;
+  const scale = Math.min((room.clientWidth - pad) / width, (Math.min(room.clientHeight, embed ? 1e4 : 640) - pad) / height, embed ? 3 : 1.7);
+  drop(fit);
+  room.style.setProperty("--stage", w.stage[ui.mode === "dark" ? 1 : 0]);
+  if (ui.size === "lock") lock(fit, w, Math.min(1.4, scale)); else view(fit, w, ui.size, { scale });
+}
+function picker() {
+  const el = $("picker"); drop(el);
+  for (const w of LIST) {
+    const b = button("", () => { ui.id = w.id; paint(); }), thumb = document.createElement("span");
+    thumb.className = "thumb"; b.append(thumb, w.short); el.append(b); b.dataset.v = w.id;
+    view(thumb, w, "small", { scale: (innerWidth <= 960 ? 84 : 104) / 162, inert: true });
+  }
+}
+function settings() {
+  const w = current(), el = $("settings"); el.replaceChildren();
+  const entries = Object.entries(w.code.settings ?? {});
+  if (!entries.length) return;
+  for (const [key, s] of entries) {
+    const label = document.createElement("label"), head = document.createElement("span"), change = v => { w.settings[key] = v; save(); redraw(w); };
+    label.className = "set"; head.textContent = s.title; label.append(head);
+    if (s.type === "number") {
+      const input = Object.assign(document.createElement("input"), { type: "range", min: s.min, max: s.max, step: s.step, value: w.settings[key] }), out = document.createElement("output");
+      const show = () => { out.textContent = Number(input.value).toLocaleString("en-US"); };
+      input.oninput = () => { show(); change(Number(input.value)); }; show(); head.append(out); label.append(input);
+    } else if (s.type === "list") {
+      const select = document.createElement("select"); select.append(...s.choices.map(c => new Option(c, c, false, c === w.settings[key]))); select.onchange = () => change(select.value); label.append(select);
+    } else { const input = Object.assign(document.createElement("input"), { type: "text", maxLength: 100, value: w.settings[key] }); input.oninput = () => change(input.value); label.append(input); }
+    el.append(label);
+  }
+}
+function moments() {
+  const w = current(), el = $("moments"), shift = ms => { ahead += ms; redraw(); clock(); };
+  el.replaceChildren(button(w.id === "todo" ? "Tick two off" : "Fill a week", () => { w.state = SAMPLES[w.id](w); save(); redraw(w); }), button("Start over", () => { w.state = fresh(w); save(); redraw(w); }));
+  if (w.id === "focus") el.append(button("Skip 5 minutes", () => shift(5 * MINUTE)));
+  if (w.id !== "todo") el.append(button("Next day", () => shift(DAY)));
+}
+function clock() {
+  $("clock").replaceChildren();
+  if (!ahead) return;
+  const back = button("Back to now", () => {
+    ahead = 0;
+    const focus = LIST.find(w => w.id === "focus");
+    if (focus.state.run?.start > now()) { focus.state.run = null; save(); }   // it was started on a day that has not come yet
+    redraw(); clock();
+  });
+  back.style.cssText = "padding:0;border:0;background:none;font-weight:700;text-decoration:underline;min-height:32px";
+  $("clock").append("The widgets think it is " + new Date(now()).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" }) + ". ", back);
+}
+function home() { const el = $("home"), k = Math.min(1, (innerWidth - 40) / 342); drop(el); el.style.setProperty("--k", k); for (const w of LIST) view(el, w, w.home, { scale: k }); }
+
+function paint() {
+  const w = current();
+  root.dataset.mode = ui.mode;
+  $("one").hidden = ui.view !== "one"; $("all").hidden = ui.view !== "all";
+  choices($("view"), [["one", "One by one"], ["all", "All together"]], ui.view, v => { ui.view = v; paint(); });
+  choices($("size"), Object.entries(SIZES).map(([k, [text]]) => [k, text]), ui.size, v => { ui.size = v; paint(); });
+  choices($("mode"), [["light", "Light"], ["dark", "Dark"]], ui.mode, v => { ui.mode = v; paint(); });
+  remember();
+  if (ui.view === "all") { drop($("fit")); home(); return; }
+  drop($("home"));
+  $("name").textContent = w.name; $("about").textContent = w.about;
+  for (const b of $("picker").children) b.setAttribute("aria-current", b.dataset.v === ui.id);
+  const on = $("picker").querySelector('[aria-current="true"]');
+  if (on) $("picker").scrollTo({ left: on.offsetLeft - $("picker").offsetLeft - 40 });
+  stage(); settings(); moments(); clock();
+  for (const v of views) if (v.w && $("picker").contains(v.el)) v.draw();
+}
+
+await Promise.all(["400", "600", "700"].map(n => document.fonts.load(n + " 20px Nunito"))).catch(() => {});
+forgetFonts();
+await Promise.all(LIST.map(async w => {
+  w.code = (await import(`./widgets/${w.id}.js`)).default(nodes);
+  const old = embed ? undefined : saved[w.id];
+  w.settings = { ...defaults(w), ...old?.settings };
+  w.state = old?.state ?? SAMPLES[w.id](w);
+}));
+if (!embed) picker();
+paint();
+let wide = innerWidth;
+addEventListener("resize", () => { if (innerWidth === wide && !embed) return; wide = innerWidth; if (!embed) picker(); paint(); });
+setInterval(() => { for (const v of views) if (v.live) v.draw(); }, 1000);
