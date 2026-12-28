@@ -20,7 +20,7 @@ try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* no stora
 const ui = { view: query.get("view") === "all" ? "all" : "one", id: LIST.some(w => w.id === query.get("widget")) ? query.get("widget") : "steps", size: SIZES[query.get("size")] ? query.get("size") : "medium", mode: root.dataset.mode };
 let ahead = 0;   // how far the visitor has moved the clock, in ms
 const now = () => Date.now() + ahead;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(LIST.map(w => [w.id, { state: w.state, settings: w.settings }])))); } catch { /* full or blocked */ } };
+const save = () => { if (embed) return; try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(LIST.map(w => [w.id, { state: w.state, settings: w.settings }])))); } catch { /* full or blocked */ } };
 
 const defaults = w => Object.fromEntries(Object.entries(w.code.settings ?? {}).map(([key, s]) => [key, s.default]));
 const fresh = w => structuredClone(w.code.initialState ?? {});
