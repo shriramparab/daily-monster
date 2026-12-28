@@ -129,7 +129,7 @@ function paint(node, x, y, w, h, env, key) {
   if (p.clip) style.borderRadius = "999px";
   if (p.cornerRadius) style.borderRadius = px(p.cornerRadius);
   if (p.border) style.boxShadow = `inset 0 0 0 ${p.border.width ?? 1}px ${tone(p.border.color, env)}`;
-  if (p.label && node.type !== "Button") { el.attrs.role = "img"; el.attrs["aria-label"] = p.label; }
+  if (p.label && node.type !== "Button") { el.attrs.role = "img"; el.attrs["aria-label"] = p.label; if (/^(Monster|Diver)\b/.test(p.label)) el.attrs["data-mon"] = ""; }
   // The frame offers this much to what is inside, and centers what is smaller.
   const [iw, ih] = offer(p, less(w, m.l + m.r), less(h, m.t + m.b)), cw = less(iw, pad.l + pad.r), ch = less(ih, pad.t + pad.b), c = content(node, cw, ch, inherit);
   const [ax, ay] = share(p.frameAlign ?? (node.type === "VStack" ? p.align : undefined)), ox = pad.l + (s.w - pad.l - pad.r - c.w) * ax, oy = pad.t + (s.h - pad.t - pad.b - c.h) * ay;

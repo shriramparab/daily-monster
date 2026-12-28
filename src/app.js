@@ -63,14 +63,25 @@ function view(holder, w, family, { scale = 1, inert = false } = {}) {
 const hooks = (w, family, mode = ui.mode) => ({
   mode, now: now(), pages: Object.fromEntries(Object.entries(pages).filter(([k]) => k.startsWith(w.id + family)).map(([k, v]) => [k.slice((w.id + family + ".").length), v])),
   turn(id, page) { pages[w.id + family + "." + id] = page; redraw(w); },
-  async act(name, args, from) { const won = reached(w), was = JSON.stringify(w.state); const [, width, height] = SIZES[family]; await w.code.actions[name](ctxOf(w, family, width, height), args ?? {}); if (name === "dress") { wear(w.state.look); return react(from, "dress", DYES[parts()[0]]); } const changed = JSON.stringify({ ...w.state, beat: 0, taps: 0 }) !== JSON.stringify({ ...JSON.parse(was), beat: 0, taps: 0 }); save(); redraw(w); if (changed) react(from, !won && reached(w) ? "win" : BACK.has(name) || args?.by < 0 ? "back" : "add", DYES[parts()[0]]); },
+  async act(name, args, from) {
+    const host = from.closest(".widget"), rect = from.getBoundingClientRect(), won = reached(w), was = JSON.stringify(facts(w)), [, width, height] = SIZES[family], fur = () => DYES[parts()[0]];
+    await w.code.actions[name](ctxOf(w, family, width, height), args ?? {});
+    if (name === "dress") { wear(w.state.look); return react(host, rect, "dress", fur()); }
+    const set = w.state.goal;   // a goal set on the goal screen moves the slider too
+    if (set && w.code.settings?.dailyGoal) { w.settings.dailyGoal = set.n; w.state.goal = null; if (w === current()) settings(); }
+    save(); redraw(w);
+    if (!won && reached(w)) react(host, rect, "win", fur());
+    else if (JSON.stringify(facts(w)) !== was) react(host, rect, BACK.has(name) || args?.by < 0 ? "back" : "add", fur());
+  },
 });
+// What the visitor logged or set, without what only the drawing needs.
+const facts = w => { const { beat, taps, look, page, seen, order, ...rest } = w.state; return [rest, w.settings.dailyGoal]; };
 // When the monster has something to cheer about, and what counts as a step back.
-const BACK = new Set(["undo", "less", "again"]);
+const BACK = new Set(["undo", "less", "again"]), names = text => [...new Set(String(text).split(",").map(x => x.trim()).filter(Boolean))];
 const reached = w => {
   const s = w.state, set = w.settings, day = s.log?.[today()];
-  if (w.id === "todo") return s.done.length >= new Set(String(set.text).split(",").map(x => x.trim()).filter(Boolean)).size;
-  if (w.id === "habits") return !!day && day.done.length >= day.of;
+  if (w.id === "todo") return names(set.text).every(x => s.done.includes(x));
+  if (w.id === "habits") return !!day && day.done.length >= (s.goal?.n ?? names(set.habits).length);
   return w.id === "mood" ? day === 5 : w.id !== "calories" && day >= set.dailyGoal;
 };
 const redraw = w => { for (const v of views) if (!w || v.w === w) v.draw(); };
@@ -147,6 +158,16 @@ function maker() {
 function moments() {
   const w = current(), el = $("moments"), shift = ms => { ahead += ms; redraw(); clock(); };
   el.replaceChildren(button(w.id === "todo" ? "Tick two off" : "Fill a week", () => { w.state = SAMPLES[w.id](w); save(); redraw(w); }), button("Start over", () => { w.state = fresh(w); save(); redraw(w); }));
+  if (w.id !== "mood" && w.id !== "calories") el.append(button("Reach the goal", () => {
+    const g = w.settings.dailyGoal, list = names(w.settings.habits ?? w.settings.text ?? "");
+    Object.assign(w.state, { page: null, seen: null }, w.id === "todo" ? { done: list } : { log: { ...w.state.log, [today()]: w.id === "habits" ? { done: list, of: list.length } : g } }, w.id === "focus" ? { run: null } : {});
+    save(); redraw(w); react($("fit").querySelector(".widget"), $("fit").getBoundingClientRect(), "win", DYES[parts()[0]]);
+  }), button(w.id === "sleep" ? "Short night" : "Evening, not done", () => {
+    const { [today()]: _, ...log } = w.state.log ?? {}, at = new Date(now());
+    Object.assign(w.state, { page: null, seen: null }, w.id === "todo" ? { done: [] } : { log: w.id === "sleep" ? { ...log, [today()]: 3 } : log }, w.id === "focus" ? { run: null } : {});
+    save(); if (w.id === "sleep") return redraw(w);
+    at.setHours(20, 5, 0, 0); ahead = at - Date.now(); redraw(); clock();
+  }));
   if (w.id === "focus") el.append(button("Skip 5 minutes", () => shift(5 * MINUTE)));
   if (w.id !== "todo") el.append(button("Next day", () => shift(DAY)));
 }

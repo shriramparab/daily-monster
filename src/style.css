@@ -84,11 +84,11 @@ h3 { font-size: 15px; font-weight: 700; }
 .widget button > * { transition: scale 0.35s var(--spring), translate 0.35s var(--spring); }
 /* The monster breathes, leans in when pointed at and squashes under a finger */
 .widget [data-act="dress"] { cursor: pointer; }
-.widget [data-act="dress"] > div { transform-origin: 50% 100%; }
-#fit [data-act="dress"] > div, #home [data-act="dress"] > div { animation: breathe 3.4s ease-in-out infinite; }
+.widget [data-mon] { transform-origin: 50% 100%; }
+#fit [data-mon], #home [data-mon] { animation: breathe 3.4s ease-in-out infinite; }
 @keyframes breathe { 50% { scale: 1.025 0.965; } }
-@media (hover: hover) { .widget [data-act="dress"]:hover > div { scale: 1.07; animation: none; } }
-.widget [data-act="dress"]:active > div { scale: 1.12 0.82; animation: none; }
+@media (hover: hover) { .widget [data-act="dress"]:hover [data-mon] { scale: 1.07; animation: none; } }
+.widget [data-act="dress"]:active [data-mon] { scale: 1.12 0.82; animation: none; }
 .bit { position: fixed; z-index: 9; left: 0; top: 0; pointer-events: none; }
 :root { --spring: cubic-bezier(0.3, 1.35, 0.5, 1); }
 @media (prefers-reduced-motion: reduce) { .widget *, .seg button, .acts button, .dyes button::before, #picker .thumb { transition: none !important; animation: none !important; } }

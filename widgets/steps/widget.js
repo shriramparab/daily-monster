@@ -27,13 +27,13 @@ const dayOf = (when, zone) => {
 };
 const partsOf = day => { const d = new Date(day * DAY); return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, n: d.getUTCDate(), weekday: d.getUTCDay() }; };
 const sayDay = (day, locale, options = { weekday: "short", month: "short", day: "numeric" }) => formatOf(locale, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
-const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
+const midnights = (now, n = 2) => Array.from({ length: n + 1 }, (_, i) => STOPS.map(h => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, h).getTime() + 1000, state: {} }; })).flat().filter(e => e.at > now);
 
 // Steps
 const MAX = 99999;
 const dayNow = ctx => dayOf(ctx.now, ctx.timeZone);
 const today = ctx => ctx.state.log[dayNow(ctx)] ?? 0;
-const goalOf = ctx => settingsOf(ctx).dailyGoal;
+const goalOf = ctx => goalNow(ctx, settingsOf(ctx).dailyGoal);
 const say = (ctx, n) => new Intl.NumberFormat(ctx.locale).format(n);
 const lastAdds = ctx => (ctx.state.adds.day === dayNow(ctx) ? ctx.state.adds.list : []);
 
@@ -62,16 +62,16 @@ function flight(a, b, w, h, top, z, look, more) {
 }
 
 // The monster: horns, odd eyes, one tooth. All in a box of s x s, feet at the bottom.
-// mood: asleep at 0, curious, cheerful, thrilled near the goal, party at the goal. beat: 0 or 1, so each tap swaps its feet and arms.
+// beat: 0 or 1, so each tap swaps its feet and arms.
 const HORN = "#FFE7BF", SUN = "#FFC62E", SUN_LOW = "#E08A00", MOUTH = "#2A0F5C", ROSE = "#FF7F9E";
-const moodOf = part => (part <= 0 ? "asleep" : part >= 1 ? "party" : part >= 0.8 ? "thrilled" : part >= 0.4 ? "cheerful" : "curious");
+
 // MOTION. iOS moves a widget only at a tap. Each tap adds a beat: the monster tips over to its other side, and the icon that was tapped bounces.
 let BEAT = 0, TAPS = {};
 const tapOf = (action, a) => action + (a?.part ?? a?.by ?? ""), spring = () => ({ curve: "bouncy", duration: 0.6, value: BEAT }), bounce = (action, a) => ({ effect: { value: TAPS[tapOf(action, a)] ?? 0 } });
 const lively = widget => {
   const { render, actions } = widget;
-  for (const [name, run] of Object.entries(actions)) actions[name] = (ctx, a) => { const taps = ctx.state.taps ?? {}, id = tapOf(name, a); ctx.state.beat = ((ctx.state.beat ?? 0) + 1) % 1000; ctx.state.taps = { ...taps, [id]: ((taps[id] ?? 0) + 1) % 1000 }; return run(ctx, a); };
-  widget.render = ctx => { BEAT = ctx.state.beat ?? 0; TAPS = ctx.state.taps ?? {}; return render(ctx); };
+  for (const [name, run] of Object.entries(actions)) actions[name] = (ctx, a) => { const taps = ctx.state.taps ?? {}, id = tapOf(name, a); ctx.state.beat = ((ctx.state.beat ?? 0) + 1) % 1000; ctx.state.taps = { ...taps, [id]: ((taps[id] ?? 0) + 1) % 1000 }; const back = run(ctx, a); if (GOAL.hit && !GOAL.hit(ctx, dayNow(ctx))) ctx.state.seen = null; return back; };
+  widget.render = ctx => { BEAT = ctx.state.beat ?? 0; TAPS = ctx.state.taps ?? {}; TINY = false; const page = screens(ctx); if (page) return page; TINY = ctx.family === "small"; return render(ctx); };
   return widget;
 };
 
@@ -86,20 +86,40 @@ const headOf = (head, high, low, { at, pen, oval }) => head === "ears" ? [oval(0
   : at([["M", 0.25, 0.34], ["Q", 0.13, 0.16, 0.17, 0.02], ["Q", 0.35, 0.06, 0.45, 0.2], ["Z"], ["M", 0.75, 0.34], ["Q", 0.87, 0.16, 0.83, 0.02], ["Q", 0.65, 0.06, 0.55, 0.2], ["Z"]], { fill: down(HORN, "#E9A94F") });
 const marksOf = (marks, low, { at, pen, oval }) => marks === "spots" ? [[0.25, 0.72, 0.1], [0.36, 0.83, 0.07], [0.79, 0.71, 0.08], [0.69, 0.82, 0.1]].map(([x, y, d]) => oval(x, y, d, d, low, { opacity: 0.45 }))
   : marks === "stripes" ? at([["M", 0.17, 0.68], ["Q", 0.24, 0.71, 0.3, 0.68], ["M", 0.2, 0.77], ["Q", 0.27, 0.8, 0.33, 0.77], ["M", 0.83, 0.68], ["Q", 0.76, 0.71, 0.7, 0.68], ["M", 0.8, 0.77], ["Q", 0.73, 0.8, 0.67, 0.77]], { ...pen(low, 0.04), opacity: 0.6 }) : null;
+// EMOTIONS. The face follows how far the day is and how much is done: ready, cheerful, thrilled, worried, sad, at the goal happy. tilt: how the lids of an eye slope.
+const STOPS = [0, 7, 15, 20];   // the hours at which it looks again
+const hourOf = ctx => +formatOf("en-US", { hour: "numeric", hourCycle: "h23", timeZone: ctx.timeZone }).format(new Date(ctx.now)) % 24;
+const feel = (ctx, part) => { const h = hourOf(ctx); return part >= 1 ? "party" : part >= 0.8 ? "thrilled" : h >= 20 && part < 0.5 ? "sad" : h >= 15 && part < 0.35 ? "worried" : part > 0 ? (part >= 0.4 ? "cheerful" : "curious") : h < 7 ? "asleep" : "curious"; };
+const SAYS = { asleep: "asleep", curious: "ready", cheerful: "cheerful", thrilled: "thrilled", keen: "determined", worried: "worried", sad: "sad", drowsy: "tired", party: "cheering", star: "starry-eyed" };
+const ARMS_OF = mood => (mood === "party" || mood === "star" ? "up" : mood === "sad" || mood === "asleep" ? "rest" : "wave");
+function faceOf(mood, eyes, { at, pen, oval }, fur, ink = "#FFFFFF") {
+  const low = mood === "sad", blue = low || mood === "worried", keen = mood === "keen", up = { curious: 0.16, worried: 0.12, sad: -0.13 }[mood] ?? 0.02;
+  const eye = ([x, y, d]) => {
+    if (mood === "asleep") return at([["M", x - d * 0.4, y], ["Q", x, y + d * 0.45, x + d * 0.4, y]], pen(ink, 0.05));
+    if (mood === "party") return at([["M", x - d * 0.4, y + d * 0.2], ["Q", x, y - d * 0.6, x + d * 0.4, y + d * 0.2]], pen(ink, 0.06));
+    if (mood === "star") return [oval(x, y, d * 1.12, d * 1.12, "#FFFFFF"), at([...Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, r = d * (i % 2 ? 0.24 : 0.5); return [i ? "L" : "M", x + Math.cos(a) * r, y + Math.sin(a) * r]; }), ["Z"]], { fill: down("#FFC62E", "#F08A00") })];
+    const side = Math.abs(x - 0.51) < 0.04 ? 0 : x < 0.5 ? -1 : 1, lean = blue ? side * 24 : keen ? -side * 10 : 0, [from, to] = mood === "drowsy" ? [180, 360] : low ? [193, 347] : keen ? [218, 322] : [208, 332];
+    return [oval(x, y, d, d, "#FFFFFF"), oval(x + d * (blue ? 0.04 : 0.14), y - d * up, d * 0.56, d * 0.56, "#1B1050"), oval(x + d * (blue ? 0.14 : 0.24), y - d * (up + 0.12), d * 0.2, d * 0.2, "#FFFFFF"),
+      blue || keen || mood === "drowsy" ? at([["A", x, y, d * 0.54, from + lean, to + lean], ["Z"]], { fill: fur }) : null];
+  };
+  const open = ["party", "star", "thrilled", "cheerful"].includes(mood);
+  return [(EYES[eyes] ?? EYES.odd).map(eye), low ? oval(0.27, 0.58, 0.075, 0.13, "#9FE0FF") : mood === "worried" ? oval(0.84, 0.36, 0.075, 0.12, "#9FE0FF") : null,
+    open ? [at([["M", 0.35, 0.6], ["Q", 0.52, 0.65, 0.69, 0.58], ["Q", 0.67, 0.81, 0.52, 0.81], ["Q", 0.38, 0.81, 0.35, 0.6], ["Z"]], { fill: MOUTH }), oval(0.53, 0.755, 0.18, 0.08, ROSE)]
+      : at(low ? [["M", 0.4, 0.73], ["Q", 0.53, 0.59, 0.66, 0.72]] : mood === "worried" ? [["M", 0.38, 0.68], ["Q", 0.43, 0.61, 0.48, 0.67], ["Q", 0.53, 0.74, 0.58, 0.67], ["Q", 0.63, 0.61, 0.68, 0.67]] : [["M", 0.36, 0.6], ["Q", 0.53, 0.8, 0.7, 0.58]], pen(MOUTH, 0.055)),
+    blue ? null : at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" })];
+}
 // All of the monster is a button, 36 or more a side.
-const touch = (s, art) => { const d = Math.max(36, s); return Button({ action: "dress", label: "Change the monster", width: d, height: d, offset: { x: (s - d) / 2, y: (s - d) / 2 } }, ZStack({ width: d, height: d, rotation: BEAT ? (BEAT % 2 ? 5 : -5) : 0, animation: spring() }, art)); };
+let TINY = false;   // small: the number is the button, and the monster changes on the goal screen
+const touch = (s, art) => { if (TINY) return ZStack({ width: s, height: s, rotation: BEAT % 2 ? 3 : 0, animation: spring() }, art); const d = Math.max(36, s); return Button({ action: "dress", label: "Change the monster", width: d, height: d, offset: { x: (s - d) / 2, y: (s - d) / 2 } }, ZStack({ width: d, height: d, rotation: BEAT ? (BEAT % 2 ? 5 : -5) : 0, animation: spring() }, art)); };
 function monster(ctx, s, mood, beat) {
   const [fur, head, eyes, marks] = lookOf(ctx), [FUR_HIGH, FUR, FUR_LOW] = FURS[fur] ?? FURS.violet;
   const at = (d, paint) => Path({ d, width: s, height: s, ...paint }), pen = (color, w) => ({ stroke: color, lineWidth: Math.max(1, s * w), lineCap: "round" });
   const oval = (x, y, w, h, fill, o) => Ellipse({ fill, width: s * w, height: s * h, offset: { x: s * (x - w / 2), y: s * (y - h / 2) }, ...o });
-  const asleep = mood === "asleep", party = mood === "party", open = party || mood === "thrilled" || mood === "cheerful", fine = s >= 30;
+  const party = mood === "party" || mood === "star", asleep = mood === "asleep" || mood === "sad", fine = s >= 30;
   const arms = asleep ? [["M", 0.2, 0.6], ["L", 0.1, 0.74], ["M", 0.8, 0.6], ["L", 0.9, 0.74]] : party ? [["M", 0.2, 0.55], ["L", 0.07, 0.26], ["M", 0.8, 0.55], ["L", 0.93, 0.26]]
     : beat ? [["M", 0.2, 0.58], ["L", 0.07, 0.72], ["M", 0.8, 0.58], ["L", 0.94, 0.44]] : [["M", 0.2, 0.58], ["L", 0.07, 0.44], ["M", 0.8, 0.58], ["L", 0.94, 0.7]];
   const feet = asleep || party ? [[0.35, 1], [0.65, 1]] : beat ? [[0.3, 1], [0.72, 0.94]] : [[0.32, 0.94], [0.68, 1]];
-  const eye = (x, y, d) => asleep ? at([["M", x - d * 0.4, y], ["Q", x, y + d * 0.45, x + d * 0.4, y]], pen("#FFFFFF", 0.05))
-    : party ? at([["M", x - d * 0.4, y + d * 0.2], ["Q", x, y - d * 0.6, x + d * 0.4, y + d * 0.2]], pen("#FFFFFF", 0.06))
-    : [oval(x, y, d, d, "#FFFFFF"), oval(x + d * 0.14, y - d * (mood === "curious" ? 0.16 : 0.02), d * 0.56, d * 0.56, "#1B1050"), oval(x + d * 0.24, y - d * (mood === "curious" ? 0.28 : 0.14), d * 0.2, d * 0.2, "#FFFFFF")];
-  return touch(s, ZStack({ id: [fur, head, eyes, marks].join("-"), transition: "scale", align: "topLeading", width: s, height: s, label: { asleep: "Monster asleep", curious: "Monster setting off", cheerful: "Monster on its way", thrilled: "Monster almost there", party: "Monster cheering at the goal" }[mood] },
+  return touch(s, ZStack({ id: [fur, head, eyes, marks].join("-"), transition: "scale", align: "topLeading", width: s, height: s, label: "Monster, " + SAYS[mood] },
     // The tails of the headband fly behind it.
     at([["M", 0.22, 0.27], ["L", 0.02, 0.17], ["L", 0.06, 0.27], ["L", 0.01, 0.37], ["Z"]], { fill: SUN_LOW }),
     at(arms, pen(FUR_LOW, 0.1)),
@@ -110,10 +130,7 @@ function monster(ctx, s, mood, beat) {
     fine ? marksOf(marks, FUR_LOW, { at, pen, oval }) : null,
     fine ? [oval(0.5, 0.79, 0.4, 0.15, "#FFFFFF", { opacity: 0.2 }), oval(0.23, 0.6, 0.11, 0.07, ROSE, { opacity: 0.85 }), oval(0.79, 0.58, 0.1, 0.07, ROSE, { opacity: 0.85 })] : null,
     at([["M", 0.235, 0.275], ["Q", 0.5, 0.175, 0.765, 0.275]], { ...pen(SUN, 0.085), lineCap: "butt" }),
-    (EYES[eyes] ?? EYES.odd).map(e => eye(...e)),
-    open ? [at([["M", 0.35, 0.6], ["Q", 0.52, 0.65, 0.69, 0.58], ["Q", 0.67, 0.81, 0.52, 0.81], ["Q", 0.38, 0.81, 0.35, 0.6], ["Z"]], { fill: MOUTH }), oval(0.53, 0.755, 0.18, 0.08, ROSE)]
-      : at([["M", 0.36, 0.6], ["Q", 0.53, 0.8, 0.7, 0.58]], pen(MOUTH, 0.055)),
-    at(open ? [["M", 0.43, 0.615], ["L", 0.53, 0.625], ["L", 0.485, 0.715], ["Z"]] : [["M", 0.43, 0.665], ["L", 0.53, 0.69], ["L", 0.475, 0.765], ["Z"]], { fill: "#FFFFFF" })));
+    faceOf(mood, eyes, { at, pen, oval }, FUR)));
 }
 
 // Stairs and climber. first: the y of the lowest stair. rise: how much each one is higher. h: the y where they end.
@@ -123,14 +140,15 @@ function scene(ctx, w, h, first, rise, size) {
   return ZStack({ align: "topLeading", width: w, height: h, frameAlign: "topLeading" },
     flight(k, 10, w, h, top, z, LEFTOVER, { opacity: 0.6 }), flight(0, k, w, h, top, z, DONE, { accentable: true }),
     Ellipse({ fill: "#1A0E2E", opacity: 0.28, width: size * 0.6, height: size * 0.14, offset: { x: x + size * 0.24, y: y - size * 0.08 } }),
-    Group({ offset: { x, y: y - size }, animation: spring() }, monster(ctx, size, moodOf(n / goal), lastAdds(ctx).length % 2)));
+    Group({ offset: { x, y: y - size }, animation: spring() }, monster(ctx, size, feel(ctx, n / goal), lastAdds(ctx).length % 2)));
 }
 
+const more = d => Icon("caret-right", { font: d, weight: "bold", color: SOFT, label: "Change the goal" });
+const aimed = (value, line) => TINY ? Button({ action: "aim" }, VStack({ align: "leading", spacing: 0 }, value, HStack({ spacing: 2 }, line, more(13)))) : VStack({ align: "leading", spacing: 0 }, Button({ action: "aim" }, HStack({ spacing: 2 }, value, more(17))), line);
 function hero(ctx, font, small) {
   const n = today(ctx), goal = goalOf(ctx);
   const line = n === 0 ? "steps to go" : n >= goal ? "Goal reached" : small ? "steps today" : "of " + say(ctx, goal) + " steps";
-  return VStack({ align: "leading", spacing: 0 },
-    t(say(ctx, n || goal), font, "bold", { contentTransition: "numericText", accentable: true }), t(line, small || ctx.family === "medium" ? 13 : 15, "semibold", { color: SOFT }));
+  return aimed(t(say(ctx, n || goal), font, "bold", { contentTransition: "numericText", accentable: true }), t(line, small || ctx.family === "medium" ? 13 : 15, "semibold", { color: SOFT }));
 }
 
 const undo = (ctx, d) => Button({ action: "undo", hidden: lastAdds(ctx).length === 0 },
@@ -159,17 +177,58 @@ function facts(ctx) {
 }
 const head = s => t(s, 17, "semibold", LEFT);
 
+// THE GOAL SCREEN AND THE SUCCESS SCREEN. Each takes the whole widget. A tap on the big number opens the goal. Success comes once a day, when the goal is reached.
+const badge = (r, cx, cy) => { const at = (a, k) => [0.5 + Math.cos(a) * k / 2, 0.5 + Math.sin(a) * k / 2], n = 18; return Path({ id: "badge", transition: "scale", d: [...Array.from({ length: n * 2 }, (_, i) => [i ? "L" : "M", ...at(i * Math.PI / n, i % 2 ? 0.84 : 1)]), ["Z"]], width: r * 2, height: r * 2, offset: { x: cx - r, y: cy - r }, fill: down("#FFE27A", "#FFB52E"), opacity: 0.85 }); };
+const CONFETTI = [[-0.2, -0.3, 0], [-0.75, -0.12, 1], [-0.35, 0.12, 2], [-0.95, 0.24, 3], [-0.1, 0.36, 4], [0.25, -0.34, 3], [0.8, -0.2, 4], [0.45, 0.02, 1], [0.95, 0.16, 0], [0.15, 0.32, 2]], PARTY = ["#F4604C", "#FFC62E", "#2E9BEA", "#22B07D", "#EE5CA5"];
+const paper = (s, room, cx, cy) => CONFETTI.map(([x, y, c], i) => { const d = Math.max(4, s * 0.06), long = i % 2 ? 1.8 : 1; return RoundedRectangle({ id: "bit" + i, transition: "scale", radius: i % 2 ? 1.5 : d / 2, fill: PARTY[c], width: d, height: d * long, rotation: i % 2 ? 25 + i * 20 : 0, offset: { x: cx + Math.sign(x) * (s * 0.56 + Math.abs(x) * room) - d / 2, y: cy + y * s - d / 2 } }); });
+// lines: 3 texts by size. o: mood, party, controls(h) as a row, more under the texts.
+function screen(ctx, o) {
+  const f = ctx.family, W = ctx.width, H = ctx.height, half = Math.round(W / 2), [s, cx, cy, room, R] = { small: o.party ? [50, W / 2, 82, 26, 0] : [36, W - 34, 84, 0], medium: [88, 78, 82, 12, 62], large: [124, W / 2, 92, 60, 76], extraLarge: [200, W / 2, 158, 30, 126], extraWide: [220, half / 2 + 8, 180, 44, 150] }[f];
+  const mid = f === "large" || f === "extraLarge", x = f === "medium" ? 148 : f === "extraWide" ? half + 24 : 20, y = { small: 20, medium: 20, large: 182, extraLarge: 298, extraWide: 72 }[f], h = f === "small" || f === "medium" ? 36 : 40, words = o.lines(f);
+  return ZStack({ containerBackground: { linear: [SKY, GROUND], from: "top", to: "bottom" }, tint: GOAL.tint, color: INK, design: "rounded", fullBleed: true, padding: 0, align: "topLeading", ...FULL, frameAlign: "topLeading" },
+    o.party ? [R ? badge(R, cx, cy) : null, paper(s, room, cx, cy)] : null,
+    Ellipse({ fill: "#1A0E2E", opacity: 0.22, width: s * 0.7, height: s * 0.13, offset: { x: cx - s * 0.35, y: cy + s * 0.43 } }),
+    Group({ offset: { x: cx - s / 2, y: cy - s / 2 }, animation: spring() }, GOAL.mon(ctx, s, o.mood)),
+    Group({ offset: { x, y } }, VStack({ align: mid ? "center" : "leading", spacing: 0, width: W - x - 20 }, words, o.more && (f === "extraLarge" || f === "extraWide") ? o.more(f) : null)),
+    Group({ offset: { x: x - 4, y: H - h - 16 } }, HStack({ spacing: 8, width: W - x - 12, height: h }, o.controls(h, f))));
+}
+const press = (action, args, label, h, w, main, kid, hidden) => Button({ action, args, label, hidden }, key(h, w, main, kid));
+const mark = (icon, action, args, main) => Icon(icon, { ...bounce(action, args), font: 17, weight: "bold", color: main ? GROUND : INK });
+const goalNow = (ctx, base) => { const g = ctx.state.goal; return g && g.from === base ? g.n : base; };   // a goal set here counts until Edit Widget changes it
+const aim = ctx => { ctx.state.page = "goal"; }, close = ctx => { ctx.state.page = null; };
+const setGoal = (ctx, a) => { const { base, min, max, step } = GOAL.range(ctx); ctx.state.goal = { from: base, n: Math.min(max, Math.max(min, GOAL.of(ctx) + a.by * step)) }; };
+const keep = ctx => { ctx.state.seen = dayNow(ctx); };
+const streak = ctx => { let n = 0; while (n < 90 && GOAL.hit(ctx, dayNow(ctx) - n)) n++; return n; };
+const seven = ctx => HStack({ spacing: 8, padding: { top: 14 } }, Array.from({ length: 7 }, (_, i) => { const day = dayNow(ctx) - 6 + i, on = GOAL.hit(ctx, day); return VStack({ spacing: 4 }, ZStack({ width: 26, height: 26 }, Circle({ width: 26, height: 26, fill: on ? down("#FFD75E", "#F5A300") : DOT }), on ? Icon("check", { font: 13, weight: "bold", color: "#4A2A00", label: "Goal reached" }) : null), t(sayDay(day, ctx.locale, { weekday: "narrow" }), 13, i === 6 ? "bold" : "regular", { color: i === 6 ? INK : SOFT, label: sayDay(day, ctx.locale, { weekday: "long" }) })); }));
+const SIZE = { small: [17, 13], medium: [20, 15], large: [34, 17], extraLarge: [34, 17], extraWide: [34, 17] };
+function screens(ctx) {
+  if (GOAL.of && ctx.state.page === "goal") {
+    const n = GOAL.of(ctx), { min, max } = GOAL.range(ctx);
+    return screen(ctx, { mood: "keen", lines: f => [t(GOAL.name, f === "small" ? 13 : SIZE[f][1], "semibold", { color: SOFT }), t(GOAL.value(ctx, n), f === "small" || f === "medium" ? 28 : 48, "bold", { contentTransition: "numericText", accentable: true, minScale: 0.7 }), t(GOAL.unit, SIZE[f][1], "semibold", { color: SOFT })],
+      more: GOAL.hit && GOAL.days ? () => seven(ctx) : null,
+      controls: (h, f) => [press("goal", { by: -1 }, "Lower goal", h, h, false, mark("minus", "goal", { by: -1 }), n <= min), press("goal", { by: 1 }, "Higher goal", h, h, false, mark("plus", "goal", { by: 1 }), n >= max), f === "small" ? Spacer({ minLength: 0 }) : null,
+        press("close", undefined, "Close the goal", h, f === "small" ? h : 0, true, f === "small" ? mark("check", "close", undefined, true) : t("Done", 15, "bold", { color: GROUND }))] });
+  }
+  if (GOAL.win && GOAL.win(ctx) && ctx.state.seen !== dayNow(ctx)) {
+    const run = GOAL.days ? streak(ctx) : 0, days = run + "-day streak";
+    return screen(ctx, { party: true, mood: "star", lines: f => [t(GOAL.title, SIZE[f][0], "bold", { accentable: true, minScale: 0.7 }), t(f === "small" && run > 1 ? days : GOAL.did(ctx), SIZE[f][1], "semibold", { color: SOFT, minScale: 0.7 }), f !== "small" && run ? t(days, SIZE[f][1], "semibold", {}) : null],
+      more: GOAL.days ? () => seven(ctx) : null, controls: h => press("keep", undefined, undefined, h, 0, true, t(GOAL.keep, 15, "bold", { color: GROUND })) });
+  }
+  return null;
+}
+const GOAL = { tint: STAIR, days: true, of: goalOf, range: ctx => ({ ...widget.settings.dailyGoal, base: settingsOf(ctx).dailyGoal }), value: say, unit: "steps a day", name: "Step goal", hit: (ctx, day) => (ctx.state.log[day] ?? 0) >= goalOf(ctx), win: ctx => today(ctx) >= goalOf(ctx), title: "Goal reached", did: ctx => say(ctx, today(ctx)) + " steps", keep: "Keep going", mon: (ctx, s, mood) => monster(ctx, s, mood, 0) };
+
 widget = lively({
   layout: 2,
   settings: {
     dailyGoal: { title: "Daily goal", type: "number", min: 1000, max: 50000, step: 500, default: 10000 },
     quickAddAmount: { title: "Quick add amount", type: "number", min: 100, max: 5000, step: 100, default: 1000 },
   },
-  initialState: { look: 0, log: {}, adds: { day: 0, list: [] } },
+  initialState: { look: 0, page: null, goal: null, seen: null, log: {}, adds: { day: 0, list: [] } },
   refreshMinutes: 720,
   timeline(ctx) { return midnights(ctx.now); },
   actions: {
-    dress,
+    dress, aim, close, goal: setGoal, keep, 
     add(ctx, args) {
       const day = dayNow(ctx), before = today(ctx), next = Math.min(MAX, before + Math.round(settingsOf(ctx).quickAddAmount * (args?.part ?? 1)));
       if (next === before) return;
@@ -188,7 +247,7 @@ widget = lively({
     const f = ctx.family, W = ctx.width, H = ctx.height, gap = Spacer({ minLength: 0 });
     const root = { containerBackground: { linear: [SKY, GROUND], from: "top", to: "bottom" }, tint: STAIR, color: INK, design: "rounded", fullBleed: true, padding: 0, align: "topLeading", ...FULL };
     const page = (...kids) => VStack({ align: "leading", spacing: 0, padding: 20, ...FULL, frameAlign: "topLeading" }, kids);
-    if (f === "small") return ZStack(root, scene(ctx, W, H, 127, 5.6, 27),
+    if (f === "small") return ZStack(root, scene(ctx, W, H, 127, 5.1, 27),
       page(hero(ctx, 28, true), gap, HStack({ spacing: 8, margin: { trailing: -4, bottom: -4 } }, Spacer({ minLength: 0 }), undo(ctx, 36),
         Button({ action: "add", args: { part: 1 } }, key(36, 36, true, Icon("plus", { ...bounce("add", { part: 1 }), label: "Add " + say(ctx, settingsOf(ctx).quickAddAmount) + " steps", font: 17, weight: "bold", color: GROUND }))))));
     if (f === "medium") return ZStack(root, scene(ctx, W, H, 126, 8, 32),
